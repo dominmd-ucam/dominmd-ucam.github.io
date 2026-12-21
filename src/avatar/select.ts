@@ -15,10 +15,11 @@ const preset = (name: string, desc: string, parts: AvatarConfig['parts'], colors
   return { name, desc, cfg };
 };
 
-/** Personajes listos para jugar: el aventurero, de mayor y de pequeño, y cuatro hechos por piezas: dos de aspecto masculino y dos femenino (índices dentro de CATEGORIES). */
+/** Personajes listos para jugar: los tres aventureros y cuatro hechos por piezas: dos de aspecto masculino y dos femenino (índices dentro de CATEGORIES). */
 export const PRESETS: Preset[] = [
-  { name: 'Trotamundos', desc: 'Botas, bufanda y a explorar', cfg: newConfig() },
-  { name: 'Trotamundos peque', desc: 'El mismo, de pequeño', cfg: { ...newConfig(), hero: { age: 'child', colors: {} } } },
+  { name: 'Chico trotamundos', desc: 'Túnica, botas y a explorar', cfg: newConfig() },
+  { name: 'Chica trotamundos', desc: 'Coleta alta y paso ligero', cfg: { ...newConfig(), hero: { age: 'girl', colors: {} } } },
+  { name: 'Peque trotamundos', desc: 'Bufanda y mucha curiosidad', cfg: { ...newConfig(), hero: { age: 'child', colors: {} } } },
   preset('Explorador', 'Barba y ganas de playa',
     { Head: 0, Eyes: 1, EyeBrow: 1, Nose: 1, Hair: 1, FacialHair: 0, Top: 0, Bottom: 1, Shoes: 2 },
     { Head: SKIN_COLORS[2], EyeBrow: HAIR_COLORS[1], Hair: HAIR_COLORS[1], FacialHair: HAIR_COLORS[1], Top: CLOTH_COLORS[2], Bottom: CLOTH_COLORS[8], Shoes: CLOTH_COLORS[0] },
@@ -137,7 +138,7 @@ export class CharacterSelect {
     if (move) this.items[i].focus({ preventScroll: false });
   }
 
-  /** Columnas reales de la rejilla (4 en escritorio, 2 en móvil). */
+  /** Columnas reales de la rejilla (7 en escritorio, 2 en móvil). */
   private get cols() {
     const grid = this.items[0].parentElement as HTMLElement;
     return getComputedStyle(grid).gridTemplateColumns.split(' ').length || 2;

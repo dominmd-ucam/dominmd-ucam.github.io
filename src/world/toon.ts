@@ -7,6 +7,7 @@ import * as THREE from 'three';
  *  - luz de borde cálida en las siluetas que miran al sol (el brillo lateral típico de BotW);
  *  - el relleno del cielo (luz hemisférica) se queda como está: es lo que tiñe de azul el lado en sombra.
  * Un material puede quitarse la luz de borde con `defines: { TOON_NO_RIM: '' }` (terreno y hierba: vistos de lado se iluminaría todo el suelo).
+ * `defines: { TOON_FLAT: '' }` lo deja más plano y con el borde más nítido, como un dibujo (los aventureros).
  * `toonEdge` desplaza la frontera luz/sombra: un material puede darle ruido en su fragment shader (antes de las luces) para que el borde
  * de la sombra parezca una pincelada (lo usan las rocas). Vale 0 en el resto.
  * Debe llamarse antes de compilar el primer material.
@@ -17,7 +18,11 @@ export function installToon() {
   if (!chunk.includes(from)) { console.warn('toon: el shader de three ha cambiado, se usa el sombreado normal'); return; }
   THREE.ShaderChunk.lights_physical_pars_fragment = 'float toonEdge = 0.0;\n' + chunk.replace(from, `
     // dos tonos: casi todo lo iluminado recibe la misma luz y el paso a la sombra es corto
-    float toonNL = smoothstep(0.0, 0.08, dotNL + toonEdge) * (0.5 + 0.5 * dotNL);
+    #ifdef TOON_FLAT
+      float toonNL = smoothstep(0.02, 0.06, dotNL + toonEdge) * (0.78 + 0.12 * dotNL);
+    #else
+      float toonNL = smoothstep(0.0, 0.08, dotNL + toonEdge) * (0.5 + 0.5 * dotNL);
+    #endif
     vec3 irradiance = toonNL * directLight.color;
     #ifndef TOON_NO_RIM
       float rimV = 1.0 - saturate(dot(geometryNormal, geometryViewDir));

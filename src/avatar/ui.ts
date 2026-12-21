@@ -1,6 +1,6 @@
 import { CATEGORIES, defaultConfig, randomConfig, randomHero, saveConfig, type AvatarConfig } from './config';
-import { HERO_FIELDS, HERO_ZONES, type Age } from './hero';
-import { BODY_FIELDS, BODY_PRESETS, cleanBody, type BodyShape } from './body';
+import { HERO_BODY, HERO_BODY_FIELDS, HERO_FIELDS, HERO_REST, cleanHeroBody, heroColor, type Age } from './hero';
+import { BODY_DEFAULT, BODY_FIELDS, BODY_PRESETS, cleanBody, type BodyShape } from './body';
 import type { Avatar } from './avatar';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => {
@@ -39,7 +39,7 @@ export class AvatarUI {
 
     const foot = el('div', 'av-foot');
     const rnd = el('button', '', '🎲 Aleatorio');
-    rnd.addEventListener('click', () => void this.set(this.cfg.hero ? { ...this.cfg, hero: randomHero(this.cfg.hero.age) } : randomConfig()));
+    rnd.addEventListener('click', () => void this.set(this.cfg.hero ? { ...this.cfg, hero: { ...randomHero(this.cfg.hero.age), body: this.cfg.hero.body } } : randomConfig()));
     const rst = el('button', '', 'Restablecer');
     rst.addEventListener('click', () => void this.set(this.cfg.hero ? { ...this.cfg, hero: { age: this.cfg.hero.age, colors: {} } } : defaultConfig()));
     foot.append(rnd, rst);
@@ -70,7 +70,7 @@ export class AvatarUI {
   }
 
   private renderTabs() {
-    this.tabs.replaceChildren(...[{ name: WHO, label: 'Personaje' }, ...(this.cfg.hero ? HERO_FIELDS.map((f) => ({ name: f.key as string, label: f.label })) : [{ name: BODY, label: 'Cuerpo' }, ...CATEGORIES])].map((c) => {
+    this.tabs.replaceChildren(...[{ name: WHO, label: 'Personaje' }, { name: BODY, label: 'Cuerpo' }, ...(this.cfg.hero ? HERO_FIELDS.map((f) => ({ name: f.key as string, label: f.label })) : CATEGORIES)].map((c) => {
       const b = el('button', c.name === this.current ? 'on' : '', c.label);
       b.addEventListener('click', () => { this.current = c.name; this.renderTabs(); this.renderGrid(); });
       return b;
@@ -79,27 +79,30 @@ export class AvatarUI {
 
   /** Medidas nuevas: el cuerpo cambia mientras se arrastra (como mucho una vez por fotograma) y se guarda al soltar. */
   private reshape(b: BodyShape, save: boolean) {
-    this.cfg = { ...this.cfg, body: b };
+    this.cfg = this.cfg.hero ? { ...this.cfg, hero: { ...this.cfg.hero, body: b } } : { ...this.cfg, body: b };
     if (save) saveConfig(this.cfg);
-    this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.avatar.reshape(cleanBody(this.cfg.body)); });
+    this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.avatar.reshape(this.shape); });
   }
+  /** Medidas que se están editando: las del avatar por piezas o, relativas a las suyas, las del aventurero. */
+  private get shape(): BodyShape { return this.cfg.hero ? cleanHeroBody(this.cfg.hero.body) : cleanBody(this.cfg.body); }
 
   private renderBody() {
-    const body = cleanBody(this.cfg.body);
+    const body = this.shape, hero = this.cfg.hero, fields = hero ? HERO_BODY_FIELDS : BODY_FIELDS, own = hero ? HERO_BODY[hero.age].height : 1;
     this.grid.replaceChildren(...BODY_PRESETS.map((p) => {
-      const b = el('button', BODY_FIELDS.every((f) => Math.abs(p.body[f.key] - body[f.key]) < 0.001) ? 'on' : '', p.name);
-      b.addEventListener('click', () => { this.reshape({ ...p.body }, true); this.renderBody(); });
+      const to = !hero ? p.body : p.body === BODY_DEFAULT ? HERO_REST : cleanHeroBody({ ...p.body, height: p.body.height / BODY_DEFAULT.height });
+      const b = el('button', BODY_FIELDS.every((f) => Math.abs(to[f.key] - body[f.key]) < 0.001) ? 'on' : '', p.name);
+      b.addEventListener('click', () => { this.reshape({ ...to }, true); this.renderBody(); });
       return b;
     }));
-    this.sliders.replaceChildren(...BODY_FIELDS.map((f) => {
+    this.sliders.replaceChildren(...fields.map((f) => {
       const row = el('label', 'av-slider'), out = el('output'), input = el('input');
-      const show = (v: number) => { out.textContent = f.key === 'height' ? `${v.toFixed(2)} m` : `${Math.round(v * 100)} %`; };
+      const show = (v: number) => { out.textContent = f.key === 'height' ? `${(v * own).toFixed(2)} m` : `${Math.round(v * 100)} %`; };
       input.type = 'range'; input.min = String(f.min); input.max = String(f.max); input.step = String(f.step); input.value = String(body[f.key]);
       show(body[f.key]);
       input.addEventListener('input', () => {
         const v = Number(input.value);
         show(v);
-        this.reshape({ ...cleanBody(this.cfg.body), [f.key]: v }, false);
+        this.reshape({ ...this.shape, [f.key]: v }, false);
         this.grid.querySelector('.on')?.classList.remove('on');
       });
       input.addEventListener('change', () => saveConfig(this.cfg));
@@ -110,27 +113,27 @@ export class AvatarUI {
     }));
   }
 
-  /** Aventurero (de mayor o de pequeño) o avatar por piezas; al cambiar no se pierde lo que se hubiera hecho en el otro. */
+  /** Uno de los aventureros o el avatar por piezas; al cambiar no se pierde lo que se hubiera hecho en el otro. */
   private renderWho() {
-    const hero = this.cfg.hero, options: [string, Age | null][] = [['Trotamundos', 'adult'], ['Trotamundos peque', 'child'], ['Por piezas', null]];
+    const hero = this.cfg.hero, options: [string, Age | null][] = [['Chico trotamundos', 'adult'], ['Chica trotamundos', 'girl'], ['Peque trotamundos', 'child'], ['Por piezas', null]];
     this.grid.replaceChildren(...options.map(([label, age]) => {
       const b = el('button', (hero?.age ?? null) === age ? 'on' : '', label);
       b.addEventListener('click', () => {
-        if (hero) this.heroColors = hero.colors;
-        void this.set({ ...this.cfg, hero: age && { age, colors: this.heroColors } });
+        if (hero) this.last = hero;
+        void this.set({ ...this.cfg, hero: age && { ...this.last, age } });
         this.renderTabs();
       });
       return b;
     }));
   }
-  private heroColors: NonNullable<AvatarConfig['hero']>['colors'] = {};
+  private last: Omit<NonNullable<AvatarConfig['hero']>, 'age'> = { colors: {} };
 
   private renderGrid() {
     this.grid.hidden = false;
     if (this.current === WHO) { this.sliders.hidden = this.swatches.hidden = true; this.renderWho(); return; }
     const zone = this.cfg.hero && HERO_FIELDS.find((f) => f.key === this.current);
     if (zone) {
-      const hero = this.cfg.hero!, now = hero.colors[zone.key] ?? HERO_ZONES[zone.key];
+      const hero = this.cfg.hero!, now = heroColor(hero, zone.key);
       this.sliders.hidden = this.grid.hidden = true;
       this.swatches.hidden = false;
       this.swatches.replaceChildren(...zone.colors.map((hex) => this.swatch(hex, now === hex, () => void this.set({ ...this.cfg, hero: { ...hero, colors: { ...hero.colors, [zone.key]: hex } } }))));

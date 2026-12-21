@@ -162,7 +162,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c9a0; col
 .cs-close { width: 40px; height: 40px; flex: none; }
 .cs-sub { margin: .2em 0 .9em; font-size: 14px; font-weight: 700; color: var(--muted); }
 .cs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-@media (min-width: 900px) { .cs-grid { grid-template-columns: repeat(6, 1fr); gap: 10px; } .cs-grid .cs-item b { font-size: 17px; } }
+@media (min-width: 900px) { .cs-grid { grid-template-columns: repeat(7, 1fr); gap: 10px; } .cs-grid .cs-item b { font-size: 16px; } }
 .cs-item { display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 8px 8px 12px; border: 0; cursor: pointer; font-family: var(--body); color: var(--ink); background: var(--paper-2); clip-path: polygon(0 4%, 6% 0, 94% 0, 100% 4%, 100% 96%, 94% 100%, 6% 100%, 0 96%); transition: background .2s, color .2s, transform .25s var(--pop); animation: itemIn .45s var(--out) both; }
 .cs-item:focus-visible { outline: none; }
 .cs-item b { font: 700 20px/1.1 var(--disp); }

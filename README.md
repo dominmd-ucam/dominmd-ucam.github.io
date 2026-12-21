@@ -44,7 +44,7 @@ Edita `src/data/projects.json`: `type` (`web | bot | plugin | cli | mobile | dev
 ## Qué hay dentro
 - `src/world/` — isla, agua, hierba, árboles, estructuras y vida. `dawn.ts` es la luz fija de amanecer.
 - `src/world/batch.ts` — fusiona las mallas estáticas para reducir llamadas de dibujo. Lo animado se marca con `userData.dynamic`.
-- `src/avatar/` — avatar modular (piezas GLB sobre un esqueleto Mixamo) y su editor. Las medidas del cuerpo (altura, complexión, hombros, cadera, brazos, piernas y cabeza) están en `body.ts`; el aventurero de una pieza (de mayor y de pequeño), en `hero.ts`, y lo modela `scripts/build-hero.mjs`.
+- `src/avatar/` — avatar modular (piezas GLB sobre un esqueleto Mixamo) y su editor. Las medidas del cuerpo (altura, complexión, hombros, cadera, brazos, piernas y cabeza) están en `body.ts`; los tres aventureros de una pieza (chico, chica y pequeño), en `hero.ts`, y los modela `scripts/build-hero.mjs`.
 - `scripts/build-robot.mjs` — construye a Claudito, el robot que saluda: medidas, esqueleto y animaciones en un solo archivo.
 - `src/world/npc.ts` + `src/data/dialogue.json` — Misu, la gato guía (edita aquí sus diálogos).
 - `src/ui/` — menú, diálogos y logros; `src/achievements.ts` define los logros; `src/settings.ts`, los ajustes.
