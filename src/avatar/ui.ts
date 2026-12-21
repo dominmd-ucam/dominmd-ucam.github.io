@@ -1,4 +1,5 @@
-import { CATEGORIES, defaultConfig, randomConfig, saveConfig, type AvatarConfig } from './config';
+import { CATEGORIES, defaultConfig, randomConfig, randomHero, saveConfig, type AvatarConfig } from './config';
+import { HERO_FIELDS, HERO_ZONES, type Age } from './hero';
 import { BODY_FIELDS, BODY_PRESETS, cleanBody, type BodyShape } from './body';
 import type { Avatar } from './avatar';
 
@@ -9,8 +10,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') 
   return e;
 };
 
-/** pestaña de medidas (las demás son categorías de piezas) */
-const BODY = 'Body';
+/** pestañas de personaje y de medidas (las demás son categorías de piezas o zonas de color del aventurero) */
+const WHO = 'Who', BODY = 'Body';
 
 /** Panel lateral para personalizar el avatar. El mundo sigue visible y la cámara se pone delante del personaje. */
 export class AvatarUI {
@@ -18,7 +19,7 @@ export class AvatarUI {
   onToggle: (open: boolean) => void = () => {};
   private panel = document.getElementById('avatarPanel') as HTMLElement;
   private cfg: AvatarConfig;
-  private current = BODY;
+  private current = WHO;
   private tabs = el('div', 'av-tabs');
   private grid = el('div', 'av-grid');
   private swatches = el('div', 'av-swatches');
@@ -38,9 +39,9 @@ export class AvatarUI {
 
     const foot = el('div', 'av-foot');
     const rnd = el('button', '', '🎲 Aleatorio');
-    rnd.addEventListener('click', () => void this.set(randomConfig()));
+    rnd.addEventListener('click', () => void this.set(this.cfg.hero ? { ...this.cfg, hero: randomHero(this.cfg.hero.age) } : randomConfig()));
     const rst = el('button', '', 'Restablecer');
-    rst.addEventListener('click', () => void this.set(defaultConfig()));
+    rst.addEventListener('click', () => void this.set(this.cfg.hero ? { ...this.cfg, hero: { age: this.cfg.hero.age, colors: {} } } : defaultConfig()));
     foot.append(rnd, rst);
 
     const credit = el('p', 'av-credit');
@@ -53,7 +54,7 @@ export class AvatarUI {
 
   toggle(open = !this.open) {
     this.open = open;
-    if (open) { this.cfg = this.avatar.getConfig(); this.renderGrid(); } // puede haber cambiado en el selector de personaje
+    if (open) { this.cfg = this.avatar.getConfig(); this.current = WHO; this.renderTabs(); this.renderGrid(); } // puede haber cambiado en el selector de personaje
     this.panel.hidden = !open;
     this.onToggle(open);
   }
@@ -69,7 +70,7 @@ export class AvatarUI {
   }
 
   private renderTabs() {
-    this.tabs.replaceChildren(...[{ name: BODY, label: 'Cuerpo' }, ...CATEGORIES].map((c) => {
+    this.tabs.replaceChildren(...[{ name: WHO, label: 'Personaje' }, ...(this.cfg.hero ? HERO_FIELDS.map((f) => ({ name: f.key as string, label: f.label })) : [{ name: BODY, label: 'Cuerpo' }, ...CATEGORIES])].map((c) => {
       const b = el('button', c.name === this.current ? 'on' : '', c.label);
       b.addEventListener('click', () => { this.current = c.name; this.renderTabs(); this.renderGrid(); });
       return b;
@@ -109,7 +110,32 @@ export class AvatarUI {
     }));
   }
 
+  /** Aventurero (de mayor o de pequeño) o avatar por piezas; al cambiar no se pierde lo que se hubiera hecho en el otro. */
+  private renderWho() {
+    const hero = this.cfg.hero, options: [string, Age | null][] = [['Trotamundos', 'adult'], ['Trotamundos peque', 'child'], ['Por piezas', null]];
+    this.grid.replaceChildren(...options.map(([label, age]) => {
+      const b = el('button', (hero?.age ?? null) === age ? 'on' : '', label);
+      b.addEventListener('click', () => {
+        if (hero) this.heroColors = hero.colors;
+        void this.set({ ...this.cfg, hero: age && { age, colors: this.heroColors } });
+        this.renderTabs();
+      });
+      return b;
+    }));
+  }
+  private heroColors: NonNullable<AvatarConfig['hero']>['colors'] = {};
+
   private renderGrid() {
+    this.grid.hidden = false;
+    if (this.current === WHO) { this.sliders.hidden = this.swatches.hidden = true; this.renderWho(); return; }
+    const zone = this.cfg.hero && HERO_FIELDS.find((f) => f.key === this.current);
+    if (zone) {
+      const hero = this.cfg.hero!, now = hero.colors[zone.key] ?? HERO_ZONES[zone.key];
+      this.sliders.hidden = this.grid.hidden = true;
+      this.swatches.hidden = false;
+      this.swatches.replaceChildren(...zone.colors.map((hex) => this.swatch(hex, now === hex, () => void this.set({ ...this.cfg, hero: { ...hero, colors: { ...hero.colors, [zone.key]: hex } } }))));
+      return;
+    }
     const isBody = this.current === BODY;
     this.sliders.hidden = !isBody;
     if (isBody) { this.swatches.hidden = true; this.renderBody(); return; }
@@ -127,13 +153,15 @@ export class AvatarUI {
     });
     this.grid.replaceChildren(...items);
 
-    this.swatches.replaceChildren(...(c.colors ?? []).map((hex) => {
-      const s = el('button', this.cfg.colors[c.name] === hex ? 'sw on' : 'sw');
-      s.style.background = hex;
-      s.setAttribute('aria-label', hex);
-      s.addEventListener('click', () => void this.set({ ...this.cfg, colors: { ...this.cfg.colors, [c.name]: hex } }));
-      return s;
-    }));
+    this.swatches.replaceChildren(...(c.colors ?? []).map((hex) => this.swatch(hex, this.cfg.colors[c.name] === hex, () => void this.set({ ...this.cfg, colors: { ...this.cfg.colors, [c.name]: hex } }))));
     this.swatches.hidden = !c.colors;
+  }
+
+  private swatch(hex: string, on: boolean, pick: () => void) {
+    const s = el('button', on ? 'sw on' : 'sw');
+    s.style.background = hex;
+    s.setAttribute('aria-label', hex);
+    s.addEventListener('click', pick);
+    return s;
   }
 }

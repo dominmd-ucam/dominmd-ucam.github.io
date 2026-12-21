@@ -3,6 +3,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { loadGLTF } from '../assets/loader';
 import { BodyRig, cleanBody, type BodyShape } from './body';
+import { HERO_BODY, HERO_FILE, HERO_ZONES, type HeroConfig, type Zone } from './hero';
 import { refine } from './refine';
 import { CATEGORIES, LOCKS, SKIN_COLORS, type AvatarConfig, defaultConfig } from './config';
 
@@ -77,6 +78,7 @@ export class Avatar {
   private mixer!: THREE.AnimationMixer;
   /** a dos caras, como la ropa: las piezas traen costuras sin soldar y, al estirarlas, se vería el fondo por las rendijas */
   private skin = new THREE.MeshStandardMaterial({ color: SKIN_COLORS[1], roughness: 0.9, side: THREE.DoubleSide });
+  private heroMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   private slots = new Map<string, THREE.Group>();
   private cache = new Map<string, Promise<THREE.Group>>();
   private bones: Record<string, THREE.Object3D> = {};
@@ -167,7 +169,7 @@ export class Avatar {
     this.armature.scale.setScalar(0.01 * this.body.scale);
     const old = [...this.baked.values()];
     this.baked.clear();
-    for (const g of this.slots.values()) for (const m of g.children as THREE.SkinnedMesh[]) m.geometry = this.fit(...m.userData.fit as Parameters<Avatar['fit']>);
+    for (const g of this.slots.values()) for (const m of g.children as THREE.SkinnedMesh[]) if (m.userData.fit) m.geometry = this.fit(...m.userData.fit as Parameters<Avatar['fit']>);
     for (const g of old) g.dispose();
   }
 
@@ -202,13 +204,58 @@ export class Avatar {
     return this.applying;
   }
 
+  /** Altura del personaje (m). */
+  get height() { return this.config.hero ? HERO_BODY[this.config.hero.age].height : cleanBody(this.config.body).height; }
+
+  private clearSlots() {
+    for (const [k, g] of this.slots) {
+      this.armature.remove(g);
+      if (k === 'Hero') (g.children[0] as THREE.SkinnedMesh).geometry.dispose();
+    }
+    this.slots.clear();
+  }
+
+  /** El aventurero: una sola malla sobre los mismos huesos, con su propia postura de enlace y los colores de cada zona. */
+  private async buildHero(mine: number, hero: HeroConfig) {
+    const scene = await this.part(HERO_FILE[hero.age]);
+    if (mine !== this.ticket) return;
+    let src: THREE.SkinnedMesh | undefined;
+    scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) src = o as THREE.SkinnedMesh; });
+    if (!src) throw new Error('aventurero sin malla');
+    this.clearSlots();
+    this.setBody(HERO_BODY[hero.age]);
+    const geo = new THREE.BufferGeometry(), zones = src.geometry.attributes._zone, names = Object.keys(HERO_ZONES) as Zone[];
+    for (const k in src.geometry.attributes) if (k !== '_zone') geo.setAttribute(k, src.geometry.attributes[k]);
+    geo.setIndex(src.geometry.index);
+    // color de su zona, oscurecido donde una pieza tapa a otra
+    const tint = names.map((n) => new THREE.Color(hero.colors[n] ?? HERO_ZONES[n])), rgb = new Float32Array(zones.count * 3);
+    for (let i = 0; i < zones.count; i++) { const c = tint[zones.getX(i)], s = zones.getY(i) / 255; rgb.set([c.r * s, c.g * s, c.b * s], i * 3); }
+    geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    const mesh = new THREE.SkinnedMesh(geo, this.heroMat), sk = src.skeleton;
+    mesh.skeleton = new THREE.Skeleton(this.skeleton.bones, this.skeleton.bones.map((b, i) => sk.boneInverses[sk.bones.findIndex((x) => x.name === b.name)] ?? this.skeleton.boneInverses[i]));
+    // los índices de hueso del archivo siguen el orden de Armature.glb, el mismo que el de este esqueleto
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    const g = new THREE.Group();
+    g.add(mesh);
+    this.slots.set('Hero', g);
+    this.armature.add(g);
+  }
+
   private async build(mine: number) {
     const cfg = this.config;
+    if (cfg.hero) return this.buildHero(mine, cfg.hero);
     // piezas bloqueadas por otras (disfraces, calabaza…)
     const locked = new Set<string>();
     for (const c of CATEGORIES) {
       const idx = cfg.parts[c.name];
       if (idx != null) for (const l of LOCKS[c.files[idx]] ?? []) locked.add(l);
+    }
+    if (this.slots.has('Hero')) {
+      // el aventurero se queda hasta tener todas las piezas: si no, se vería el cuerpo a medio montar
+      await Promise.all(CATEGORIES.map((c) => { const i = cfg.parts[c.name]; return i == null || locked.has(c.name) ? null : this.part(c.files[i]); }));
+      if (mine !== this.ticket) return;
+      this.clearSlots();
     }
     this.setBody(cleanBody(cfg.body));
     const skinColor = cfg.colors.Head ?? SKIN_COLORS[1];

@@ -3,6 +3,7 @@
  * piezas GLB intercambiables que comparten un esqueleto Mixamo. El original lee el catálogo de PocketBase; aquí es estático.
  */
 import { BODY_DEFAULT, cleanBody, type BodyShape } from './body';
+import { cleanHero, HERO_FIELDS, type HeroConfig } from './hero';
 
 const n = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}.${String(i + 1).padStart(3, '0')}`);
 
@@ -54,8 +55,14 @@ export interface AvatarConfig {
   colors: Record<string, string>;
   /** medidas del cuerpo; no está en los avatares guardados antes de que se pudieran cambiar */
   body?: BodyShape;
+  /** el aventurero de una pieza; si está, sustituye al avatar por piezas (que se conserva por si se vuelve a él) */
+  hero?: HeroConfig | null;
 }
 
+/** Personaje con el que empieza una visita nueva. */
+export const newConfig = (): AvatarConfig => ({ ...defaultConfig(), hero: { age: 'adult', colors: {} } });
+
+/** Avatar por piezas de partida. */
 export function defaultConfig(): AvatarConfig {
   const parts: AvatarConfig['parts'] = {}, colors: AvatarConfig['colors'] = {};
   for (const c of CATEGORIES) {
@@ -79,13 +86,18 @@ export function randomConfig(): AvatarConfig {
   return cfg;
 }
 
+/** Colores al azar para el aventurero. */
+export function randomHero(age: HeroConfig['age']): HeroConfig {
+  return { age, colors: Object.fromEntries(HERO_FIELDS.map((f) => [f.key, f.colors[Math.floor(Math.random() * f.colors.length)]])) };
+}
+
 const KEY = 'portfolio-avatar-v1';
 export function loadConfig(): AvatarConfig {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as AvatarConfig | null;
-    if (raw?.parts && raw.colors) return { parts: { ...defaultConfig().parts, ...raw.parts }, colors: { ...defaultConfig().colors, ...raw.colors }, body: cleanBody(raw.body) };
+    if (raw?.parts && raw.colors) return { parts: { ...defaultConfig().parts, ...raw.parts }, colors: { ...defaultConfig().colors, ...raw.colors }, body: cleanBody(raw.body), hero: cleanHero(raw.hero) };
   } catch { /* sin almacenamiento */ }
-  return defaultConfig();
+  return newConfig();
 }
 /** ¿Hay un avatar guardado? (si no, es la primera visita y se enseña el selector de personaje) */
 export function hasSavedConfig(): boolean {

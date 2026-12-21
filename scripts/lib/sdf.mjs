@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 /** Unión suave: k es el ancho de la mezcla */
-export const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+export const smin = (a, b, k) => { if (k < 1e-6) return Math.min(a, b); const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 /** Cápsula de a a b; con `r2`, el radio cambia de un extremo al otro */
 export const capsule = (p, a, b, r, r2 = r) => {
   const d0 = b[0] - a[0], d1 = b[1] - a[1], d2 = b[2] - a[2], q0 = p[0] - a[0], q1 = p[1] - a[1], q2 = p[2] - a[2];
