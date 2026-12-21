@@ -141,6 +141,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c9a0; col
 .av-swatches .sw { width: 30px; height: 30px; padding: 0; border: 0; cursor: pointer; clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); transition: transform .25s var(--pop); }
 .av-swatches .sw:hover { transform: scale(1.15); }
 .av-swatches .sw.on { transform: scale(1.2) rotate(30deg); outline: 3px solid var(--ink); outline-offset: -3px; }
+.av-body { display: grid; gap: 10px; }
+.av-body[hidden] { display: none; }
+.av-slider { display: grid; grid-template-columns: 6.4em 1fr 3.8em; align-items: center; gap: 8px; font: 800 13px var(--body); }
+.av-slider input { width: 100%; min-width: 0; margin: 0; height: 28px; accent-color: var(--sea); cursor: pointer; touch-action: pan-y; }
+.av-slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .av-foot { display: flex; gap: 8px; margin-top: auto; }
 .av-credit { margin: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
 .av-credit a { color: var(--coral-d); }

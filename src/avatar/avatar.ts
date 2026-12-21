@@ -2,11 +2,18 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { loadGLTF } from '../assets/loader';
+import { BodyRig, cleanBody, type BodyShape } from './body';
+import { refine } from './refine';
 import { CATEGORIES, LOCKS, SKIN_COLORS, type AvatarConfig, defaultConfig } from './config';
 
 const BASE = `${import.meta.env.BASE_URL}models/avatar/`;
 
-const AXIS_X = new THREE.Vector3(1, 0, 0);
+const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0), AXIS_Z = new THREE.Vector3(0, 0, 1);
+/** nodo que recibe el desplazamiento de cadera de los clips: luego se pasa a las piernas del cuerpo elegido */
+const DRIVE = 'hipsDrive';
+/** huesos que se retocan encima del clip */
+const TOUCHED = ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head', ...['Left', 'Right'].flatMap((s) => ['Arm', 'ForeArm', 'UpLeg', 'Leg', 'Foot', 'ToeBase'].map((b) => s + b))];
+const FOOT_FIX = -9 * Math.PI / 180;
 
 /** Caché compartida por todos los avatares (el del juego y el de las miniaturas del selector): cada .glb se descarga y se procesa una sola vez. */
 const files = new Map<string, Promise<GLTF>>();
@@ -26,11 +33,30 @@ export interface Motion {
   crouch?: boolean;
   sprint?: boolean;
   /** se pone a 1 para lanzar una voltereta; el avatar lo vuelve a 0 */ roll?: number;
+  /** velocidad de giro (rad/s) y aceleración hacia delante (m/s²): el cuerpo se inclina con ellas */ turn?: number; accel?: number;
+  /** altura del suelo (m, respecto a los pies del personaje) en un punto dado en sus ejes: los pies se apoyan en las cuestas */
+  ground?: (x: number, z: number) => number;
 }
 
 /** Clips de Moves.glb (Universal Animation Library de Quaternius, CC0, pasados al esqueleto Mixamo con scripts/retarget-ual.mjs). */
 type Clip = 'Idle' | 'Walk' | 'Run' | 'Sprint' | 'JumpStart' | 'JumpLoop' | 'JumpLand' | 'CrouchIdle' | 'CrouchWalk' | 'Roll' | 'SwimIdle' | 'Swim' | 'Interact' | 'Dance';
 const ONCE: Clip[] = ['JumpStart', 'JumpLand', 'Roll', 'Interact'];
+/** Paso, carrera y esprint son un solo movimiento continuo (`Gait`): se mezclan según la velocidad con la zancada sincronizada. */
+type State = Clip | 'Gait';
+/** `stride`: metros que se avanza en un ciclo por metro de pierna (medido en el pie de apoyo), para que los pies no patinen; `rate`: ciclos por segundo naturales; `phase`: desfase del ciclo. */
+const GAIT: { clip: Clip; stride: number; rate: number; phase: number }[] = [
+  { clip: 'Walk', stride: 1.6, rate: 0.85, phase: 0 },
+  { clip: 'Run', stride: 6.27, rate: 1.05, phase: 0 },
+  { clip: 'Sprint', stride: 7.2, rate: 1.5, phase: 0 },
+];
+/** metros por segundo del paso agachado, por metro de pierna */
+const CROUCH_STRIDE = 0.82;
+/** velocidad (m/s) que equivale a Motion.speed = 1 */
+export const FULL_SPEED = 5.5;
+/** holgura de la ropa (cm) sobre la piel y sobre la prenda de debajo: al afinar el cuerpo quedaban casi pegadas y asomaba la de abajo */
+const LAYER: Record<string, number> = { Bottom: 0.9, Top: 2.1, Shoes: 0.6, Outfit: 0.8, 'Top.003': 3 };
+/** y lo que se mete la piel que va por dentro de esas prendas */
+const TUCK: Record<string, number> = { Bottom: -0.6, Top: -0.25 };
 /** piezas pequeñas que no proyectan sombra */
 const NO_SHADOW = new Set(['Eyes', 'EyeBrow', 'Nose', 'Earring', 'Face', 'Glasses', 'FacialHair']);
 
@@ -43,20 +69,31 @@ export class Avatar {
   readonly root = new THREE.Group();
   private armature = new THREE.Group();
   private skeleton!: THREE.Skeleton;
+  private body!: BodyRig;
+  private shape = '';
+  private drive = new THREE.Object3D();
+  /** geometrías con las medidas puestas, por pieza original */
+  private baked = new Map<string, THREE.BufferGeometry>();
   private mixer!: THREE.AnimationMixer;
-  private skin = new THREE.MeshStandardMaterial({ color: SKIN_COLORS[1], roughness: 0.9 });
+  /** a dos caras, como la ropa: las piezas traen costuras sin soldar y, al estirarlas, se vería el fondo por las rendijas */
+  private skin = new THREE.MeshStandardMaterial({ color: SKIN_COLORS[1], roughness: 0.9, side: THREE.DoubleSide });
   private slots = new Map<string, THREE.Group>();
   private cache = new Map<string, Promise<THREE.Group>>();
   private bones: Record<string, THREE.Object3D> = {};
-  private phase = 0;
   private config: AvatarConfig = defaultConfig();
   private applying = Promise.resolve();
   /** puntero a la última petición de apply (descarta las obsoletas) */
   private ticket = 0;
   /** acciones de Moves.glb; vacío si no cargó (se usa entonces el balanceo procedural) */
   private acts = new Map<Clip, THREE.AnimationAction>();
-  private cur: THREE.AnimationAction | null = null;
-  private curName: Clip | null = null;
+  private curName: State | null = null;
+  /** peso de cada movimiento y velocidad (1/s) a la que se funden */
+  private mix = new Map<State, number>();
+  private fade = 5;
+  /** momento de la zancada (0–1) y mezcla de paso (0), carrera (1) y esprint (2) */
+  private phase = 0;
+  private gait = 0;
+  private idleW = 0;
   private wasAir = false;
   /** acción de una sola vez que manda hasta que termina (salto, aterrizaje, voltereta) */
   private once: Clip | null = null;
@@ -79,19 +116,24 @@ export class Avatar {
     const hips = arm.getObjectByName('mixamorigHips');
     const plane = arm.getObjectByName('Plane') as THREE.SkinnedMesh | undefined;
     if (!hips || !plane) throw new Error('Armature.glb sin Hips o Plane');
-    this.skeleton = plane.skeleton;
+    this.body = new BodyRig(plane.skeleton.bones, plane.skeleton.boneInverses);
+    this.skeleton = new THREE.Skeleton(plane.skeleton.bones, this.body.inverses);
     this.armature.rotation.x = Math.PI / 2; // el rig viene de Blender (Z arriba), en centímetros
     this.armature.scale.setScalar(0.01);
     this.armature.add(hips);
-    this.root.add(this.armature);
+    this.drive.name = DRIVE;
+    this.root.add(this.armature, this.drive);
     this.root.updateMatrixWorld(true);
 
     for (const b of this.skeleton.bones) this.bones[b.name] = b;
+    for (const n of TOUCHED) { const o = this.bones[`mixamorig${n}`]; this.clean.push([o, o.quaternion.clone()]); }
+    this.drive.position.copy(hips.position);
+    this.setBody(cleanBody(this.config.body));
 
     // animaciones (poses): descartamos pistas de huesos que no existen en este esqueleto
     this.mixer = new THREE.AnimationMixer(this.root);
     for (const c of moves?.animations ?? []) {
-      const tracks = c.tracks.filter((t) => this.root.getObjectByName(t.name.split('.')[0]));
+      const tracks = this.usable(c);
       const a = this.mixer.clipAction(new THREE.AnimationClip(c.name, c.duration, tracks));
       if (ONCE.includes(c.name as Clip)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       this.acts.set(c.name as Clip, a);
@@ -100,9 +142,46 @@ export class Avatar {
     const idle = poses ? poses.animations.find((c) => c.name === 'Idle') ?? poses.animations[0] : undefined;
     if (this.acts.size) this.play('Idle', 0);
     else if (idle) {
-      const tracks = idle.tracks.filter((t) => this.root.getObjectByName(t.name.split('.')[0]));
+      const tracks = this.usable(idle);
       this.mixer.clipAction(new THREE.AnimationClip('Idle', idle.duration, tracks)).play();
     }
+  }
+
+  /** Pistas del clip que sirven aquí: giros de huesos que existen y la cadera (a través de DRIVE); el largo de los huesos lo ponen las medidas del cuerpo. */
+  private usable(c: THREE.AnimationClip): THREE.KeyframeTrack[] {
+    return c.tracks.filter((t) => this.root.getObjectByName(t.name.split('.')[0])).flatMap((t) => {
+      if (t.name.endsWith('.quaternion')) return [t];
+      if (t.name !== 'mixamorigHips.position') return [];
+      const h = t.clone(); h.name = `${DRIVE}.position`;
+      return [h];
+    });
+  }
+
+  /** Cambia las medidas del cuerpo: rehace el esqueleto y las piezas puestas. */
+  private setBody(b: BodyShape) {
+    const key = JSON.stringify(b);
+    if (key === this.shape) return;
+    this.shape = key;
+    this.body.set(b);
+    this.skeleton.bones.forEach((o, i) => { if (o.name !== 'mixamorigHips') o.position.copy(this.body.local[i]); });
+    this.armature.scale.setScalar(0.01 * this.body.scale);
+    const old = [...this.baked.values()];
+    this.baked.clear();
+    for (const g of this.slots.values()) for (const m of g.children as THREE.SkinnedMesh[]) m.geometry = this.fit(...m.userData.fit as Parameters<Avatar['fit']>);
+    for (const g of old) g.dispose();
+  }
+
+  /** Cambia solo las medidas, al momento (el editor lo llama mientras se arrastra un control). */
+  reshape(b: BodyShape) {
+    this.config.body = { ...b };
+    this.setBody(cleanBody(b));
+  }
+
+  private fit(src: THREE.BufferGeometry, puff: number, legPuff: number): THREE.BufferGeometry {
+    const key = `${src.uuid} ${puff} ${legPuff}`;
+    let g = this.baked.get(key);
+    if (!g) { g = this.body.bake(src, puff, legPuff); this.baked.set(key, g); }
+    return g;
   }
 
   /** Carga (con caché) la pieza `file` y devuelve su escena. */
@@ -131,6 +210,7 @@ export class Avatar {
       const idx = cfg.parts[c.name];
       if (idx != null) for (const l of LOCKS[c.files[idx]] ?? []) locked.add(l);
     }
+    this.setBody(cleanBody(cfg.body));
     const skinColor = cfg.colors.Head ?? SKIN_COLORS[1];
     this.skin.color.set(skinColor);
 
@@ -150,13 +230,17 @@ export class Avatar {
         let material: THREE.Material = src;
         if (src.name.includes('Skin_')) material = this.skin;
         else if (src.name.includes('Color_')) {
-          material = src.clone();
+          material = src.clone(); material.side = THREE.DoubleSide;
           if (color) (material as THREE.MeshStandardMaterial).color.set(color);
         }
-        const sm = new THREE.SkinnedMesh(m.geometry, material);
+        const puff = material === this.skin ? TUCK[c.name] ?? 0 : LAYER[c.files[idx]] ?? LAYER[c.name] ?? 0;
+        // el vestido trae también sus muslos: con pantalón debajo se esconden para que no asomen por él
+        // y la falda de volantes va por fuera de la camiseta
+        const under = c.name === 'Top' && (material === this.skin ? this.config.parts.Bottom != null : this.config.parts.Bottom === 2);
+        const fit = [refine(m.geometry, this.body, c.name === 'Top' && material !== this.skin), puff, under ? -3 : puff] as const;
+        const sm = new THREE.SkinnedMesh(this.fit(...fit), material);
+        sm.userData.fit = fit;
         sm.skeleton = this.skeleton;
-        sm.morphTargetDictionary = m.morphTargetDictionary;
-        sm.morphTargetInfluences = m.morphTargetInfluences;
         sm.castShadow = !NO_SHADOW.has(c.name); // ojos, cejas, nariz… no cambian la sombra y cada pieza es otra llamada en la pasada de sombras
         sm.receiveShadow = true;
         sm.frustumCulled = false;
@@ -207,13 +291,59 @@ export class Avatar {
   }
 
   /** Pasa a `name` fundiendo en `fade` segundos. `from` es el punto del clip por el que empieza. */
-  private play(name: Clip, fade = 0.2, from = 0) {
-    const next = this.acts.get(name);
-    if (!next || next === this.cur) return;
-    next.reset(); next.time = from; next.setEffectiveWeight(1); next.play();
-    if (this.cur) next.crossFadeFrom(this.cur, fade, false);
-    this.cur = next; this.curName = name;
+  private play(name: State, fade = 0.2, from = 0) {
+    if (name === this.curName) return;
+    this.fade = fade > 0 ? 1 / fade : 1e6;
+    if (name === 'Gait') { if (!this.mix.get('Gait')) { this.phase = 0; this.gait = 0; } }
+    else {
+      const a = this.acts.get(name);
+      if (!a) return;
+      a.reset(); a.time = from; a.play();
+    }
+    if (!this.mix.has(name)) this.mix.set(name, this.mix.size ? 0 : 1);
+    this.curName = name;
   }
+
+  /** Avanza la zancada a la velocidad real: el largo del paso sale de la mezcla y la cadencia, de lo que haga falta para no patinar. */
+  private stride(dt: number, v: number, sprint: boolean) {
+    const leg = this.body.legLen, speed = (i: number) => GAIT[i].stride * GAIT[i].rate * leg;
+    // punto de la mezcla cuya velocidad natural es la actual (entre paso y carrera crecen a la vez zancada y cadencia)
+    let want = 0;
+    if (v > speed(0)) {
+      const [a, b] = GAIT, dl = b.stride - a.stride, dr = b.rate - a.rate, A = dl * dr, B = a.stride * dr + a.rate * dl, C = a.stride * a.rate - v / leg;
+      want = Math.min(1, (-B + Math.sqrt(B * B - 4 * A * C)) / (2 * A));
+    }
+    if (sprint && v > speed(1)) want = 1 + THREE.MathUtils.clamp((v - speed(1)) / (speed(2) - speed(1)), 0, 1);
+    this.gait += (want - this.gait) * (1 - Math.exp(-12 * dt));
+    const i = this.gait > 1 ? 1 : 0, f = this.gait - i;
+    const len = THREE.MathUtils.lerp(GAIT[i].stride, GAIT[i + 1].stride, f) * leg;
+    this.phase = (this.phase + dt * THREE.MathUtils.clamp(v / len, 0.35, 2.2)) % 1;
+  }
+
+  /** Reparte los pesos entre los clips y avanza el mezclador. */
+  private blend(dt: number) {
+    let sum = 0;
+    for (const [k, w] of this.mix) {
+      const n = THREE.MathUtils.clamp(w + (k === this.curName ? 1 : -1) * this.fade * dt, 0, 1);
+      if (n === 0 && k !== this.curName) { this.mix.delete(k); if (k !== 'Gait') this.acts.get(k)!.stop(); } else { this.mix.set(k, n); sum += n; }
+    }
+    for (const [k, w] of this.mix) if (k !== 'Gait') this.acts.get(k)!.setEffectiveWeight(sum ? w / sum : 1);
+    this.idleW = sum ? (this.mix.get('Idle') ?? 0) / sum : 0;
+    const g = sum ? (this.mix.get('Gait') ?? 0) / sum : 0;
+    GAIT.forEach((x, i) => {
+      const a = this.acts.get(x.clip); if (!a) return;
+      const w = g * Math.max(0, 1 - Math.abs(this.gait - i));
+      if (w <= 0) { if (a.isRunning()) a.stop(); return; }
+      if (!a.isRunning()) a.reset().play();
+      a.setEffectiveWeight(w); a.timeScale = 0;
+      a.time = ((this.phase + x.phase) % 1) * a.getClip().duration;
+    });
+    // three no reescribe las pistas que no cambian de un fotograma a otro: antes de avanzar se quitan los retoques del anterior para que no se acumulen
+    for (const [o, q] of this.clean) o.quaternion.copy(q);
+    this.mixer.update(dt);
+    for (const [o, q] of this.clean) q.copy(o.quaternion);
+  }
+  private clean: [THREE.Object3D, THREE.Quaternion][] = [];
 
   /** Elige el clip según el movimiento. */
   private pick(m: Motion) {
@@ -233,24 +363,146 @@ export class Avatar {
     if (this.once === 'Roll') return;
     if (this.once === 'JumpLand' && k < 0.15) return;
     this.once = null;
-    let want: Clip, rate = 1;
+    let want: State, rate = 1;
+    const v = k * FULL_SPEED, leg = this.body.legLen;
     if (m.swimming) { want = k > 0.12 ? 'Swim' : 'SwimIdle'; rate = 0.7 + k * 0.6; }
-    else if (m.crouch) { want = k > 0.06 ? 'CrouchWalk' : 'CrouchIdle'; rate = k > 0.06 ? Math.max(0.6, k / 0.32) : 1; }
-    else if (k < 0.06) want = 'Idle';
-    else if (m.sprint && k > 0.9) { want = 'Sprint'; rate = k / 1.45; }
-    // Walk_Loop avanza ~1,5 m/s y Jog_Fwd_Loop ~4 m/s a escala real; aquí la velocidad va en fracciones de 6,5 m/s
-    else if (k < 0.42) { want = 'Walk'; rate = Math.max(0.55, k / 0.26); }
-    else { want = 'Run'; rate = Math.max(0.75, k / 0.68); }
-    this.play(want, this.curName === 'JumpLand' ? 0.25 : 0.2);
-    this.acts.get(want)!.timeScale = rate;
+    else if (m.crouch) { want = k > 0.06 ? 'CrouchWalk' : 'CrouchIdle'; if (k > 0.06) rate = THREE.MathUtils.clamp(v / (CROUCH_STRIDE * leg), 0.6, 2.6); }
+    else want = k < 0.06 ? 'Idle' : 'Gait';
+    this.play(want, want === 'Idle' ? 0.3 : 0.2);
+    if (want !== 'Gait') this.acts.get(want)!.timeScale = rate;
+  }
+
+  /* ---------- cuerpo sobre el clip: cadera, inclinación y apoyo de los pies ---------- */
+  private lean = 0; private bank = 0; private look = 0;
+  private feet = { on: 0, l: 0, r: 0, pl: 0, pr: 0, drop: 0 };
+  private _h = new THREE.Vector3(); private _k = new THREE.Vector3(); private _f = new THREE.Vector3(); private _t = new THREE.Vector3();
+  private _d = new THREE.Vector3(); private _n = new THREE.Vector3(); private _v = new THREE.Vector3();
+  private _qh = new THREE.Quaternion(); private _qk = new THREE.Quaternion(); private _qf = new THREE.Quaternion();
+
+  /** Coloca la cadera del clip a la altura de las piernas actuales (ejes del esqueleto: −z es arriba, y es delante). */
+  private placeHips() {
+    const d = this.drive.position, b = this.body, hips = this.bones.mixamorigHips;
+    hips.position.set(d.x * b.legK, d.y * b.legK, -b.hipHeight(-d.z));
+  }
+
+  /** Posiciones de cadera, rodilla y tobillo de una pierna en los ejes del esqueleto (cm), sin recorrer toda la jerarquía. */
+  private leg(side: 'Left' | 'Right') {
+    const hips = this.bones.mixamorigHips, up = this.bones[`mixamorig${side}UpLeg`], lo = this.bones[`mixamorig${side}Leg`], ft = this.bones[`mixamorig${side}Foot`];
+    this._h.copy(up.position).applyQuaternion(hips.quaternion).add(hips.position);
+    this._qh.copy(hips.quaternion).multiply(up.quaternion);
+    this._k.copy(lo.position).applyQuaternion(this._qh).add(this._h);
+    this._qk.copy(this._qh).multiply(lo.quaternion);
+    this._f.copy(ft.position).applyQuaternion(this._qk).add(this._k);
+    this._qf.copy(this._qk).multiply(ft.quaternion);
+  }
+
+  /** Los clips traen el empeine 9° levantado respecto a la punta (el tobillo de origen era más alto): se endereza el pie y se deja la punta como estaba. */
+  private flattenFeet() {
+    for (const s of ['Left', 'Right']) {
+      const f = this.bones[`mixamorig${s}Foot`], t = this.bones[`mixamorig${s}ToeBase`];
+      this._q.setFromAxisAngle(AXIS_X, FOOT_FIX); // la x del pie es −x del personaje
+      f.quaternion.multiply(this._q);
+      t.quaternion.premultiply(this._q.invert());
+    }
+  }
+
+  /** De pie: el clip de reposo viene con las piernas muy abiertas, en guardia; se juntan los pies y se estiran las rodillas. */
+  private stance(w: number) {
+    if (w < 0.01) return;
+    const hips = this.bones.mixamorigHips, t = this._stance;
+    let lift = Infinity;
+    for (const [i, side] of (['Left', 'Right'] as const).entries()) {
+      this.leg(side);
+      const dx = -0.5 * this._f.x * w, dz = -0.6 * this._f.y * w;
+      t[i].set(dx, dz);
+      const reach = (this.bones[`mixamorig${side}Leg`].position.length() + this.bones[`mixamorig${side}Foot`].position.length()) * 0.988;
+      const hx = this._f.x + dx - this._h.x, hy = this._f.y + dz - this._h.y;
+      lift = Math.min(lift, Math.sqrt(Math.max(0, reach * reach - hx * hx - hy * hy)) - (this._f.z - this._h.z));
+    }
+    hips.position.z -= lift * w;
+    this.plant('Left', -lift * w, 0, t[0].x, t[0].y);
+    this.plant('Right', -lift * w, 0, t[1].x, t[1].y, 0.42 * w);
+    // y los brazos caen junto al cuerpo en vez de quedarse atrás y abiertos
+    for (const [side, k] of [['Left', -1], ['Right', 1]] as const) {
+      this.swing(`mixamorig${side}Arm`, -0.22 * w);
+      this.swing(`mixamorig${side}Arm`, 0.19 * k * w, AXIS_Z);
+      this.swing(`mixamorig${side}ForeArm`, 0.12 * w);
+    }
+  }
+  private _stance = [new THREE.Vector2(), new THREE.Vector2()];
+
+  /** Mueve el tobillo (`dy` arriba, `dx` a su izquierda, `dz` adelante; cm) doblando la rodilla (dos huesos) y gira el pie: `pitch` con la pendiente, `yaw` la punta. */
+  private plant(side: 'Left' | 'Right', dy: number, pitch: number, dx = 0, dz = 0, yaw = 0) {
+    this.leg(side);
+    const { _h: h, _k: k, _f: f, _t: t, _d: d, _n: n, _v: v } = this;
+    const hips = this.bones.mixamorigHips, up = this.bones[`mixamorig${side}UpLeg`], lo = this.bones[`mixamorig${side}Leg`], ft = this.bones[`mixamorig${side}Foot`];
+    const a = lo.position.length(), b = ft.position.length();
+    t.copy(f); t.x += dx; t.y += dz; t.z -= dy;
+    d.subVectors(t, h);
+    const len = THREE.MathUtils.clamp(d.length(), Math.abs(a - b) + 1, (a + b) * 0.998);
+    d.normalize(); t.copy(h).addScaledVector(d, len);
+    n.subVectors(k, h); n.addScaledVector(d, -n.dot(d));
+    if (n.lengthSq() < 1) n.set(0, 1, 0).addScaledVector(d, -d.y); // pierna recta: la rodilla dobla hacia delante
+    n.normalize();
+    const c = THREE.MathUtils.clamp((a * a + len * len - b * b) / (2 * a * len), -1, 1);
+    const knee = n.multiplyScalar(a * Math.sqrt(1 - c * c)).addScaledVector(d, a * c).add(h);
+    // muslo
+    v.subVectors(k, h).normalize(); d.subVectors(knee, h).normalize();
+    this._qh.premultiply(this._q.setFromUnitVectors(v, d));
+    up.quaternion.copy(this._pw.copy(hips.quaternion).invert().multiply(this._qh));
+    // espinilla
+    v.copy(ft.position).applyQuaternion(this._qk.copy(this._qh).multiply(lo.quaternion)).normalize(); d.subVectors(t, knee).normalize();
+    this._qk.premultiply(this._q.setFromUnitVectors(v, d));
+    lo.quaternion.copy(this._pw.copy(this._qh).invert().multiply(this._qk));
+    // el pie conserva su giro, más la pendiente
+    this._qf.premultiply(this._q.setFromAxisAngle(AXIS_X, pitch));
+    if (yaw) this._qf.premultiply(this._q.setFromAxisAngle(AXIS_Z, -yaw));
+    ft.quaternion.copy(this._pw.copy(this._qk).invert().multiply(this._qf));
+  }
+
+  /** Apoya cada pie en su trozo de suelo: en cuestas y escalones la cadera baja y la rodilla de arriba se dobla. */
+  private ground(dt: number, m: Motion) {
+    const s = this.feet, e = 1 - Math.exp(-14 * dt), cm = 1 / this.armature.scale.x;
+    const want = m.ground && !m.swimming && !m.airborne && this.once !== 'Roll' ? 1 : 0;
+    s.on += (want - s.on) * (1 - Math.exp(-10 * dt));
+    if (s.on < 0.01 || !m.ground) { s.l = s.r = s.pl = s.pr = s.drop = 0; return; }
+    if (want) {
+      const probe = (side: 'Left' | 'Right') => {
+        this.leg(side);
+        const x = this._f.x / cm, z = this._f.y / cm;
+        const y = m.ground!(x, z), y2 = m.ground!(x, z + 0.16);
+        this._v.set(THREE.MathUtils.clamp(y, -0.28, 0.28), THREE.MathUtils.clamp(-Math.atan2(y2 - y, 0.16), -0.5, 0.5), 0);
+      };
+      probe('Left'); s.l += (this._v.x - s.l) * e; s.pl += (this._v.y - s.pl) * e;
+      probe('Right'); s.r += (this._v.x - s.r) * e; s.pr += (this._v.y - s.pr) * e;
+      s.drop += (Math.min(0, s.l, s.r) - s.drop) * e;
+    }
+    if (Math.max(Math.abs(s.l), Math.abs(s.r)) < 0.006) return; // suelo llano: vale el clip tal cual
+    this.bones.mixamorigHips.position.z -= s.drop * s.on * cm;
+    this.plant('Left', (s.l - s.drop) * s.on * cm, s.pl * s.on);
+    this.plant('Right', (s.r - s.drop) * s.on * cm, s.pr * s.on);
+  }
+
+  /** El tronco se adelanta al arrancar, se echa atrás al frenar y se inclina hacia dentro en las curvas; la cabeza mira antes hacia donde gira. */
+  private inertia(dt: number, m: Motion) {
+    const c = THREE.MathUtils.clamp, e = 1 - Math.exp(-7 * dt), on = m.swimming || m.airborne || this.once === 'Roll' ? 0 : 1;
+    const turn = m.turn ?? 0, k = Math.min(1, m.speed);
+    this.lean += (c((m.accel ?? 0) * 0.012, -0.16, 0.2) * on - this.lean) * e;
+    this.bank += (c(-turn * 0.05 * k, -0.2, 0.2) * on - this.bank) * e;
+    this.look += (c(turn * 0.09, -0.4, 0.4) * on - this.look) * e;
+    if (Math.abs(this.lean) > 0.002) { this.swing('mixamorigSpine', this.lean * 0.6); this.swing('mixamorigSpine1', this.lean * 0.4); this.swing('mixamorigNeck', -this.lean * 0.5); }
+    if (Math.abs(this.bank) > 0.002) { this.swing('mixamorigSpine', this.bank * 0.6, AXIS_Z); this.swing('mixamorigSpine2', this.bank * 0.4, AXIS_Z); this.swing('mixamorigNeck', -this.bank * 0.7, AXIS_Z); }
+    if (Math.abs(this.look) > 0.002) { this.swing('mixamorigSpine2', this.look * 0.35, AXIS_Y); this.swing('mixamorigHead', this.look * 0.65, AXIS_Y); }
   }
 
   update(dt: number, m: Motion) {
-    if (this.acts.size) this.pick(m);
-    this.mixer.update(dt);
+    if (this.acts.size) { this.pick(m); this.stride(dt, m.speed * FULL_SPEED, !!m.sprint); this.blend(dt); }
+    else this.mixer.update(dt);
+    this.placeHips();
     // los giros leen las rotaciones locales (ya actualizadas por el mezclador), así que no hace falta recalcular las matrices del mundo aquí: el render lo hace una vez
     this.worldQuat(this.armature, this._armQ);
     this.worldQuat(this.root, this._gq);
+    if (this.acts.size) { this.flattenFeet(); this.stance(this.idleW); this.inertia(dt, m); this.ground(dt, m); }
     if (m.wave && m.wave > 0.01 && this.acts.size) {
       this.swing('mixamorigRightArm', -2.6 * m.wave + Math.sin(m.t * 9) * 0.25 * m.wave);
       this.swing('mixamorigRightForeArm', -0.5 * m.wave + Math.sin(m.t * 9) * 0.45 * m.wave);

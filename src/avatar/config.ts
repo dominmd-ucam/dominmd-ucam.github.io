@@ -2,6 +2,8 @@
  * Catálogo del avatar. Basado en r3f-ultimate-character-configurator de Wawa Sensei (https://github.com/wass08/r3f-ultimate-character-configurator):
  * piezas GLB intercambiables que comparten un esqueleto Mixamo. El original lee el catálogo de PocketBase; aquí es estático.
  */
+import { BODY_DEFAULT, cleanBody, type BodyShape } from './body';
+
 const n = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}.${String(i + 1).padStart(3, '0')}`);
 
 export const SKIN_COLORS = ['#fbe0cf', '#f5c6a5', '#e8b090', '#d99b73', '#c58a60', '#a56b43', '#8a5a3a', '#6b4429', '#4a2e1b'];
@@ -22,7 +24,7 @@ export interface Category {
 
 // Piezas que, al ponerse, ocultan otras categorías (p. ej. un disfraz tapa camiseta y pantalón).
 export const LOCKS: Record<string, string[]> = {
-  'Outfit.001': ['Top', 'Bottom'], 'Outfit.002': ['Top', 'Bottom'], 'Outfit.003': ['Top', 'Bottom'], 'Outfit.004': ['Top', 'Bottom'],
+  'Outfit.001': ['Top', 'Bottom', 'Shoes'], 'Outfit.002': ['Top', 'Bottom', 'Shoes'], 'Outfit.003': ['Top', 'Bottom', 'Shoes'], 'Outfit.004': ['Top', 'Bottom', 'Shoes'], // llevan pies
   WawaDress: ['Top', 'Bottom'],
   PumpkinHead: ['Head', 'Hair', 'Eyes', 'EyeBrow', 'Nose', 'FacialHair', 'Face', 'Glasses', 'Earring', 'Bow'],
 };
@@ -50,6 +52,8 @@ export interface AvatarConfig {
   parts: Record<string, number | null>;
   /** categoría → color hex */
   colors: Record<string, string>;
+  /** medidas del cuerpo; no está en los avatares guardados antes de que se pudieran cambiar */
+  body?: BodyShape;
 }
 
 export function defaultConfig(): AvatarConfig {
@@ -58,7 +62,7 @@ export function defaultConfig(): AvatarConfig {
     parts[c.name] = c.start;
     if (c.colors) colors[c.name] = c.colors[c.name === 'Top' ? 0 : c.name === 'Bottom' ? 7 : 0];
   }
-  return { parts, colors };
+  return { parts, colors, body: { ...BODY_DEFAULT } };
 }
 
 export function randomConfig(): AvatarConfig {
@@ -69,6 +73,9 @@ export function randomConfig(): AvatarConfig {
     if (c.colors) cfg.colors[c.name] = pick(c.colors);
   }
   cfg.parts.Outfit = Math.random() < 0.2 ? Math.floor(Math.random() * 5) : null;
+  // cuerpos distintos, sin exagerar
+  const vary = (a: number, b: number) => Math.round((a + Math.random() * (b - a)) * 100) / 100;
+  cfg.body = cleanBody({ height: vary(1.6, 1.9), build: vary(0.88, 1.18), shoulders: vary(0.93, 1.1), hips: vary(0.93, 1.12), arms: vary(0.97, 1.03), legs: vary(0.95, 1.06), head: vary(0.92, 1.08) });
   return cfg;
 }
 
@@ -76,7 +83,7 @@ const KEY = 'portfolio-avatar-v1';
 export function loadConfig(): AvatarConfig {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as AvatarConfig | null;
-    if (raw?.parts && raw.colors) return { parts: { ...defaultConfig().parts, ...raw.parts }, colors: { ...defaultConfig().colors, ...raw.colors } };
+    if (raw?.parts && raw.colors) return { parts: { ...defaultConfig().parts, ...raw.parts }, colors: { ...defaultConfig().colors, ...raw.colors }, body: cleanBody(raw.body) };
   } catch { /* sin almacenamiento */ }
   return defaultConfig();
 }

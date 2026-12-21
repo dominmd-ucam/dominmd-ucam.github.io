@@ -265,7 +265,7 @@ function creditsView(): View {
       { type: 'info', label: 'Avatar y modelos', value: 'Wawa Sensei' },
       { type: 'info', label: 'Naturaleza, casas y animaciones', value: 'Quaternius (CC0)' },
       { type: 'info', label: 'Misu (Casual Assassin Cat)', value: 'Sketchfab' },
-      { type: 'info', label: 'Robot Claude', value: 'Domingo, con Tripo' },
+      { type: 'info', label: 'Robot Claude', value: 'Diseño de Domingo' },
       { type: 'info', label: 'Tronco caído y tocón musgoso', value: 'neon_dust (CC-BY 4.0)' },
       { type: 'info', label: 'Tocón', value: 'metrosp (CC-BY 4.0)' },
       { type: 'info', label: 'Isla flotante', value: 'Tom Verbeeck (CC-BY 4.0)' },
