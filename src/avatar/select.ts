@@ -17,7 +17,7 @@ const preset = (name: string, desc: string, parts: AvatarConfig['parts'], colors
 
 /** Personajes listos para jugar: los tres aventureros y cuatro hechos por piezas: dos de aspecto masculino y dos femenino (índices dentro de CATEGORIES). */
 export const PRESETS: Preset[] = [
-  { name: 'Chico trotamundos', desc: 'Túnica, botas y a explorar', cfg: newConfig() },
+  { name: 'Chico trotamundos', desc: 'Chaleco, pañuelo y a explorar', cfg: newConfig() },
   { name: 'Chica trotamundos', desc: 'Coleta alta y paso ligero', cfg: { ...newConfig(), hero: { age: 'girl', colors: {} } } },
   { name: 'Peque trotamundos', desc: 'Bufanda y mucha curiosidad', cfg: { ...newConfig(), hero: { age: 'child', colors: {} } } },
   preset('Explorador', 'Barba y ganas de playa',

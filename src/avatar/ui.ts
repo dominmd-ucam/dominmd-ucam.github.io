@@ -1,5 +1,5 @@
 import { CATEGORIES, defaultConfig, randomConfig, randomHero, saveConfig, type AvatarConfig } from './config';
-import { HERO_BODY, HERO_BODY_FIELDS, HERO_FIELDS, HERO_REST, cleanHeroBody, heroColor, type Age } from './hero';
+import { HERO_BUILD, HERO_BODY_FIELDS, HERO_FIELDS, HERO_REST, cleanHeroBody, heroColor, type Age } from './hero';
 import { BODY_DEFAULT, BODY_FIELDS, BODY_PRESETS, cleanBody, type BodyShape } from './body';
 import type { Avatar } from './avatar';
 
@@ -87,7 +87,7 @@ export class AvatarUI {
   private get shape(): BodyShape { return this.cfg.hero ? cleanHeroBody(this.cfg.hero.body) : cleanBody(this.cfg.body); }
 
   private renderBody() {
-    const body = this.shape, hero = this.cfg.hero, fields = hero ? HERO_BODY_FIELDS : BODY_FIELDS, own = hero ? HERO_BODY[hero.age].height : 1;
+    const body = this.shape, hero = this.cfg.hero, fields = hero ? HERO_BODY_FIELDS : BODY_FIELDS, own = hero ? HERO_BUILD[hero.age].tall : 1;
     this.grid.replaceChildren(...BODY_PRESETS.map((p) => {
       const to = !hero ? p.body : p.body === BODY_DEFAULT ? HERO_REST : cleanHeroBody({ ...p.body, height: p.body.height / BODY_DEFAULT.height });
       const b = el('button', BODY_FIELDS.every((f) => Math.abs(to[f.key] - body[f.key]) < 0.001) ? 'on' : '', p.name);

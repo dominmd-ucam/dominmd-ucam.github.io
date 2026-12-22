@@ -49,7 +49,7 @@ const CLIP_K = 1.76;
 /** tramo del muslo (cm del muñeco) que ocupa la entrepierna y cuánto se estira */
 const CROTCH = 13, CROTCH_K = 1.3;
 const P = 'mixamorig';
-const m4 = new THREE.Matrix4();
+const m4 = new THREE.Matrix4(), ONE = new THREE.Vector3(1, 1, 1);
 
 const LEG = /(UpLeg|Leg)$/;
 /** ejes con la y hacia abajo y en cm, con origen en `p` */
@@ -202,28 +202,48 @@ export class BodyRig {
     return v;
   }
 
-  /** Estirado y posición de cada hueso con las medidas actuales (para `refit`). */
-  snapshot() { return { S: this.S.map((v) => v.clone()), local: this.local.map((v) => v.clone()) }; }
-
   /**
-   * Lleva a las medidas actuales una malla de una pieza (un aventurero) modelada con las medidas de `from`: cada punto se estira en los ejes
-   * de sus huesos y vuelve a la postura de enlace, ya con las articulaciones en su sitio. `inv0` son sus matrices inversas de enlace, en el
-   * orden de este esqueleto; devuelve la geometría (posiciones y normales nuevas) y las inversas que le tocan.
+   * Pone el esqueleto de un aventurero, que trae sus propias articulaciones en la postura de enlace del archivo, con las medidas `b` (relativas a
+   * las suyas) y le ajusta la malla: cada punto se estira en los ejes de sus huesos y vuelve a la postura de enlace, ya con las articulaciones en
+   * su sitio. `inv0`: inversas de enlace del archivo, en el orden de este esqueleto y detrás los huesos de más, hijos de la cadera; `ankle` y
+   * `tall`: altura (m) del tobillo y de la coronilla en el diseño; `height`: altura final. Devuelve la geometría, las inversas y el sitio de los huesos de más.
    */
-  refit(src: THREE.BufferGeometry, inv0: THREE.Matrix4[], from: ReturnType<BodyRig['snapshot']>): { geometry: THREE.BufferGeometry; inverses: THREE.Matrix4[] } {
-    const K = this.S.map((s, i) => s.clone().divide(from.S[i])), bind0 = inv0.map((m) => m.clone().invert()), bind: THREE.Matrix4[] = [], v = new THREE.Vector3();
-    this.bones.forEach((_, i) => {
-      const p = this.parent[i];
-      if (p < 0) { bind.push(bind0[i].clone()); return; }
-      const m = inv0[p].clone().multiply(bind0[i]);
-      m.setPosition(v.setFromMatrixPosition(m).add(this.local[i]).sub(from.local[i]));
-      bind.push(m.premultiply(bind[p]));
-    });
+  hero(src: THREE.BufferGeometry, inv0: THREE.Matrix4[], b: BodyShape, { ankle, tall, height }: { ankle: number; tall: number; height: number }) {
+    const root = this.at('Hips'), name = (i: number) => this.bones[i]?.name.replace(P, '') ?? 'Hips', up = (i: number) => this.parent[i] ?? root;
+    const one = { ...BODY_DEFAULT }, K = inv0.map((_, i) => this.stretch(name(i), b, new THREE.Vector3()).divide(this.stretch(name(i), one, new THREE.Vector3())));
+    this.bones.forEach((x, i) => { if (/_end$/i.test(x.name) && this.parent[i] >= 0) K[i].copy(K[this.parent[i]]); });
+    const bind0 = inv0.map((m) => m.clone().invert()), v = new THREE.Vector3();
+    /** posición de cada hueso en los ejes del suyo (cm), tal como viene */
+    const t0 = inv0.map((_, i) => up(i) < 0 ? new THREE.Vector3() : new THREE.Vector3().setFromMatrixPosition(m4.copy(inv0[up(i)]).multiply(bind0[i])));
     // a lo largo de brazos y piernas, más allá de la articulación manda el hueso vecino: la bota no se alarga con la pierna
-    const limb = this.bones.map((b, i) => {
-      const next = { UpLeg: 'Leg', Leg: 'Foot', Arm: 'ForeArm', ForeArm: 'Hand' }[b.name.replace(P, '').replace(/^(Left|Right)/, '')], c = next ? this.at(b.name.replace(P, '').replace(/^(Left|Right).*/, '$1') + next) : -1;
-      return c < 0 ? null : { len: from.local[c].y, before: K[this.parent[i]].y, after: K[c].y };
+    const limb = inv0.map((_, i) => {
+      const [, side, part] = /^(Left|Right)(.*)$/.exec(name(i)) ?? [], next = { UpLeg: 'Leg', Leg: 'Foot', Arm: 'ForeArm', ForeArm: 'Hand' }[part], c = next ? this.at(side + next) : -1;
+      return c < 0 ? null : { len: t0[c].y, before: K[up(i)].y, after: K[c].y };
     });
+    const pull = (i: number, q: THREE.Vector3) => {
+      const y = q.y, s = K[i], l = limb[i];
+      q.multiply(s);
+      if (l) q.y = y < 0 ? y * l.before : y < l.len ? y * s.y : l.len * s.y + (y - l.len) * l.after;
+      return q;
+    };
+    const t1 = t0.map((t, i) => up(i) < 0 ? t : pull(up(i), t.clone())), bind: THREE.Matrix4[] = [];
+    inv0.forEach((_, i) => {
+      if (up(i) < 0) { bind.push(bind0[i].clone()); return; }
+      const m = inv0[up(i)].clone().multiply(bind0[i]);
+      bind.push(m.setPosition(t1[i]).premultiply(bind[up(i)]));
+    });
+    // alturas (cm) desde la cadera
+    const drop = (B: THREE.Matrix4[], n: string) => v.setFromMatrixPosition(m4.copy(B[root]).invert().multiply(B[this.at(n)])).y;
+    this.hipY = ankle - drop(bind, 'LeftFoot') / 100;
+    const crown = tall - (ankle - drop(bind0, 'LeftFoot') / 100 + drop(bind0, 'Head') / 100);
+    const thigh = t1[this.at('LeftLeg')].length(), shin = t1[this.at('LeftFoot')].length();
+    this.legK = CLIP_K * (thigh + shin) / 85;
+    this.scale = height / (this.hipY + drop(bind, 'Head') / 100 + crown * K[this.at('Head')].y);
+    this.legLen = (thigh + shin) / 100 * this.scale;
+    this.bones.forEach((_, i) => this.local[i].copy(t1[i]));
+    const extra = t1.slice(this.bones.length);
+
+    if (K.every((k) => k.distanceToSquared(ONE) < 1e-8)) return { geometry: src, inverses: inv0, extra };
     const pos = src.attributes.position, nor = src.attributes.normal, J = src.attributes.skinIndex, W = src.attributes.skinWeight, n = pos.count;
     const p2 = new Float32Array(n * 3), n2 = new Float32Array(n * 3), q = new THREE.Vector3(), nq = new THREE.Vector3(), sum = new THREE.Vector3(), nsum = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
@@ -231,15 +251,11 @@ export class BodyRig {
       let total = 0;
       for (let k = 0; k < 4; k++) {
         const w = W.getComponent(i, k); if (!w) continue;
-        const b = J.getComponent(i, k), s = K[b], l = limb[b];
+        const x = J.getComponent(i, k);
         total += w;
-        v.copy(q).applyMatrix4(inv0[b]);
-        const y = v.y;
-        v.multiply(s);
-        if (l) v.y = y < 0 ? y * l.before : y < l.len ? y * s.y : l.len * s.y + (y - l.len) * l.after;
-        sum.addScaledVector(v.applyMatrix4(bind[b]), w);
+        sum.addScaledVector(pull(x, v.copy(q).applyMatrix4(inv0[x])).applyMatrix4(bind[x]), w);
         // las normales se estiran al revés
-        nsum.addScaledVector(v.copy(nq).transformDirection(inv0[b]).divide(s).transformDirection(bind[b]), w);
+        nsum.addScaledVector(v.copy(nq).transformDirection(inv0[x]).divide(K[x]).transformDirection(bind[x]), w);
       }
       sum.divideScalar(total || 1).toArray(p2, i * 3);
       nsum.normalize().toArray(n2, i * 3);
@@ -249,7 +265,7 @@ export class BodyRig {
     geometry.setIndex(src.index);
     geometry.setAttribute('position', new THREE.BufferAttribute(p2, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(n2, 3));
-    return { geometry, inverses: bind.map((m) => m.invert()) };
+    return { geometry, inverses: bind.map((m) => m.invert()), extra };
   }
 
   /** Copia de una pieza con las medidas puestas (posiciones y normales; lo demás se comparte con el original). `puff` la separa del cuerpo esos cm (`legPuff`, en la parte de las piernas). */
