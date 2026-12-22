@@ -87,7 +87,7 @@ function build(age) {
   const HEAD = () => [['Head', 1]], CHEST = ([, , z]) => { const n = 0.5 * smooth(neck[2] - 40 * e, neck[2] + 30 * e, z); return [['Spine2', 1 - n], ['Neck', n]]; };
   // por delante, el costado del bajo va cosido al muslo: con la pierna doblada la esquina se queda fuera
   const skirtW = (n) => ([x, , z]) => {
-    const l = smooth(-78 * a, 78 * a, x), k = smooth(hip + 122 * e, hip + 78 * e, z), u = n === 'SkirtFront' ? smooth(50 * a, 105 * a, Math.abs(x)) * smooth(hip + 95 * e, hip + 45 * e, z) : 0;
+    const l = smooth(-78 * a, 78 * a, x), k = smooth(hip + 122 * e, hip + 78 * e, z), u = n === 'SkirtFront' ? 0.55 * smooth(50 * a, 105 * a, Math.abs(x)) * smooth(hip + 95 * e, hip + 45 * e, z) : 0;
     return [['Hips', 1 - k], [`Left${n}`, k * l * (1 - u)], [`Right${n}`, k * (1 - l) * (1 - u)], [`${S(x)}UpLeg`, k * u]];
   };
 
@@ -137,32 +137,30 @@ function build(age) {
   }
   const move = (o) => (p) => add(p, o), both = { mirror: true }, base = move([0, 0, hip]), chest = move([0, 0, waist]), face = move(nape), throat = move(neck);
   const q = child ? 0.9 : 1, T = (n) => Math.round(n * q), leg = (o) => move(o), eyes = { drop: (_, n) => n[1] > 0.1, light: faceLight };
-  // oreja redonda y pegada a la cabeza
-  const ear = ([x, y, z]) => { const u = Math.abs(x) / c, k = u - 93; return k <= 0 || y < 0 ? [x, y, z] : [Math.sign(x) * (93 + 0.3 * k) * c, y - 0.5 * k * c, z - 0.69 * k * c]; };
-  // la falda es solo el bajo corto del chaleco
-  const HEM = 0.62, hem = ([x, y, z]) => { const top = 110 * e, k = z < top ? HEM : 1; return base([x, y, top + (z - top) * k]); };
   const inTorso = (p) => p[2] > waist + 26 * e;
   // tronco
   part('pelvis', 'trousers', base, legW, T(500));
-  part('torso', 'tunic', chest, (p) => armW(p, true), T(3600), { lift: 7 * a, drop: (p) => Math.hypot(...sub(L(p), sh)) < 40 * a });
+  part('torso', 'tunic', chest, (p) => armW(p, true), T(3600));
   part('solapa', 'tunic', throat, CHEST, T(700));
   part('camisa', 'shirt', chest, (p) => p[2] > neck[2] - 60 * e ? CHEST(p) : trunk(p), T(500));
-  part('cinturon', 'leather', base, trunk, T(1100)); part('hebilla', 'gold', base, trunk, T(340));
+  part('cinturon', 'leather', base, trunk, T(1300), { lift: 2.5 * a }); part('hebilla', 'gold', base, trunk, T(340), { lift: 2.5 * a });
   for (const [d, n] of [['delante', 'SkirtFront'], ['detras', 'SkirtBack']]) {
-    part(`faldon_${d}`, 'tunic', hem, skirtW(n), T(1300), { drop: inTorso }); part(`ribete_${d}`, 'cuff', hem, skirtW(n), T(560));
+    part(`faldon_${d}`, 'tunic', base, skirtW(n), T(1500), { drop: inTorso }); part(`ribete_${d}`, 'shirt', base, skirtW(n), T(640));
   }
-  if (girl) part('faja', 'scarf', base, trunk, T(600));
-  else { const k = a / DESIGN.child.g; part('bufanda', 'scarf', (p) => throat(mul(p, k)), CHEST, 1700, { from: 'nino' }); }
+  if (child) part('bufanda', 'scarf', throat, CHEST, 1700);
+  else { part('faja', 'scarf', base, trunk, 600); part('faja_punta', 'scarf', base, skirtW('SkirtFront'), 900, { lift: 5 * a }); }
+  if (!girl) { part('correa', 'leather', chest, trunk, T(1300)); part('broche', 'gold', chest, trunk, T(320)); }
   // cabeza
   part('cuello', 'skin', throat, headW, T(200));
-  part('rostro', 'skin', (p) => face(ear(p)), HEAD, 3400, { light: faceLight });
+  part('rostro', 'skin', face, HEAD, 3400, { light: faceLight });
   part('pelo', 'hair', face, HEAD, girl ? 5200 : 7600);
   part('ojos', 'eyeWhite', face, HEAD, 500, { ...eyes, lift: 0.3 }); part('iris', 'iris', face, HEAD, 1300, { ...eyes, lift: 0.6 }); part('pupilas', 'dark', face, HEAD, 2200, { ...eyes, lift: 0.9 }); part('boca', 'mouth', face, HEAD, 260, { ...eyes, lift: 0.4 });
   if (girl) { part('coleta', 'hair', face, HEAD, 1900); part('cinta', 'scarf', face, HEAD, 300); }
   // brazos y piernas
   const shoulder = (p) => onArm(sh, p), elbow = (p) => onArm(el, p), wrist = (p) => onArm(wr, p), aw = (p) => armW(p);
-  part('manga_izq', 'shirt', shoulder, aw, T(2000), both); part('brazo_izq', 'shirt', shoulder, aw, T(1100), { ...both, drop: (p) => dot(sub(p, sh), down) < 0.42 * D.ua });
-  part('antebrazo_izq', 'shirt', elbow, aw, T(1200), both);
+  part('manga_izq', 'tunic', shoulder, aw, T(2000), both); part('brazo_izq', 'shirt', shoulder, aw, T(1100), { ...both, drop: (p) => dot(sub(p, sh), down) < 0.42 * D.ua });
+  part('antebrazo_izq', 'shirt', elbow, aw, T(700), { ...both, drop: (p) => dot(sub(p, el), down) > 0.45 * D.la });
+  part('brazalete_izq', 'leather', elbow, aw, T(1500), both);
   part('mano_izq', 'skin', wrist, handW, T(2600), both);
   const hipL = [D.ca, 0, hip], noInside = (lim) => ({ ...both, drop: (p) => p[2] < lim });
   part('muslo_izq', 'trousers', leg(hipL), legW, T(1900), both); part('pierna_izq', 'trousers', leg(kn), legW, T(900), noInside(kn[2] - 0.42 * D.p));
