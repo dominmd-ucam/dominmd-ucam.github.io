@@ -85,7 +85,11 @@ function build(age) {
   };
   const headW = ([, y, z]) => { const n = smooth(neck[2] - 20 * e, neck[2] + 24 * e, z), k = smooth(nape[2] - 34 * a, nape[2] + 14 * a, z - 0.35 * y); return [['Spine2', 1 - Math.max(n, k)], ['Neck', Math.max(n, k) - k], ['Head', k]]; };
   const HEAD = () => [['Head', 1]], CHEST = ([, , z]) => { const n = 0.5 * smooth(neck[2] - 40 * e, neck[2] + 30 * e, z); return [['Spine2', 1 - n], ['Neck', n]]; };
-  const skirtW = (n) => ([x, , z]) => { const l = smooth(-78 * a, 78 * a, x), k = smooth(hip + 122 * e, hip + 78 * e, z); return [['Hips', 1 - k], [`Left${n}`, k * l], [`Right${n}`, k * (1 - l)]]; };
+  // por delante, el costado del bajo va cosido al muslo: con la pierna doblada la esquina se queda fuera
+  const skirtW = (n) => ([x, , z]) => {
+    const l = smooth(-78 * a, 78 * a, x), k = smooth(hip + 122 * e, hip + 78 * e, z), u = n === 'SkirtFront' ? smooth(50 * a, 105 * a, Math.abs(x)) * smooth(hip + 95 * e, hip + 45 * e, z) : 0;
+    return [['Hips', 1 - k], [`Left${n}`, k * l * (1 - u)], [`Right${n}`, k * (1 - l) * (1 - u)], [`${S(x)}UpLeg`, k * u]];
+  };
 
   /* ----- piezas ----- */
   const pos = [], nor = [], J = [], W = [], zone = [], idx = [], names = [...bones.map((b) => b.name), ...HERO_SKIRT];

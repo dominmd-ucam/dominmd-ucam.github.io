@@ -1,3 +1,4 @@
+import { tr } from '../i18n';
 import { CATEGORIES, defaultConfig, randomConfig, randomHero, saveConfig, type AvatarConfig } from './config';
 import { HERO_BUILD, HERO_BODY_FIELDS, HERO_FIELDS, HERO_REST, cleanHeroBody, heroColor, type Age } from './hero';
 import { BODY_DEFAULT, BODY_FIELDS, BODY_PRESETS, cleanBody, type BodyShape } from './body';
@@ -45,7 +46,7 @@ export class AvatarUI {
     foot.append(rnd, rst);
 
     const credit = el('p', 'av-credit');
-    credit.innerHTML = 'Sistema y modelos del avatar: <a href="https://github.com/wass08/r3f-ultimate-character-configurator" target="_blank" rel="noopener">Wawa Sensei</a>';
+    credit.innerHTML = `${tr('Sistema y modelos del avatar:')} <a href="https://github.com/wass08/r3f-ultimate-character-configurator" target="_blank" rel="noopener">Wawa Sensei</a>`;
     this.panel.append(head, this.tabs, this.grid, this.swatches, this.sliders, foot, credit);
     this.renderTabs();
     this.renderGrid();
