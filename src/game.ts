@@ -229,7 +229,7 @@ void Avatar.create().then(async (a) => {
   avatarBtn.disabled = false;
   charSelect = new CharacterSelect(gfx);
   charSelect.onPick = (cfg) => void a.apply(cfg);
-  charSelect.onCustom = () => { saveConfig(a.getConfig()); avatarUI?.toggle(true); }; // se guarda ya: así no vuelve a salir el selector
+  charSelect.onCustom = () => { const c = { ...a.getConfig(), hero: null }; saveConfig(c); void a.apply(c); avatarUI?.toggle(true); }; // se guarda ya: así no vuelve a salir el selector
 }).catch((e) => console.warn('Avatar modular no disponible, uso el de respaldo:', e)).finally(() => { avatarSettled = true; ui.setLoad(0.95, 'Todo listo'); });
 
 /* ---------- menú ---------- */
@@ -265,7 +265,7 @@ function creditsView(): View {
       { type: 'info', label: 'Avatar y modelos', value: 'Wawa Sensei' },
       { type: 'info', label: 'Naturaleza, casas y animaciones', value: 'Quaternius (CC0)' },
       { type: 'info', label: 'Misu (Casual Assassin Cat)', value: 'Sketchfab' },
-      { type: 'info', label: 'Robot Claude', value: 'Domingo, con Tripo' },
+      { type: 'info', label: 'Robot Claude', value: 'Diseño de Domingo' },
       { type: 'info', label: 'Tronco caído y tocón musgoso', value: 'neon_dust (CC-BY 4.0)' },
       { type: 'info', label: 'Tocón', value: 'metrosp (CC-BY 4.0)' },
       { type: 'info', label: 'Isla flotante', value: 'Tom Verbeeck (CC-BY 4.0)' },
@@ -442,8 +442,8 @@ function checkZones(p: THREE.Vector3) {
 // THREE.Timer sustituye a Clock (obsoleto): con connect() ignora el tiempo en que la pestaña está oculta y no da un salto enorme al volver
 const timer = new THREE.Timer();
 timer.connect(document);
-/** altura de la mirada de la cámara sobre los pies (el personaje mide 1,70 m) */
-const EYE = 1.15;
+/** altura de la mirada de la cámara sobre los pies (con el personaje de 1,70 m; baja con el pequeño) */
+let EYE = 1.15;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), camHead = new THREE.Vector3();
 function camBlocked(p: THREE.Vector3): boolean {
   // en la cueva la cámara no sale del túnel (salvo hacia la boca)
@@ -469,6 +469,7 @@ function frame(timestamp: number) {
   input.update();
   touchTips.update(dt, Math.hypot(input.move.x, input.move.y) > 0.3, input.sprint, blocked());
   player.update(dt, input, t);
+  EYE += (1.15 * Math.min(1, (player.avatar?.height ?? 1.7) / 1.65) - EYE) * Math.min(1, dt * 6);
   coop.update(dt, t, input.yaw);
   interactables.update(t, player.group.position);
   puzzles.update(t, dt, player.group.position);

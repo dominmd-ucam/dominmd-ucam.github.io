@@ -390,7 +390,8 @@ class ToonLighting extends THREE.PhysicalLightingModel {
     const mat = builder.material as IslandMaterial;
     const dotNL = normalView.dot(lightDirection).clamp();
     const edge = mat.toonEdgeNode ?? float(0);
-    const irradiance = smoothstep(0, 0.08, dotNL.add(edge)).mul(dotNL.mul(0.5).add(0.5)).mul(lightColor).toVar();
+    const tone = 'TOON_FLAT' in (mat.defines ?? {}) ? smoothstep(0.02, 0.06, dotNL.add(edge)).mul(dotNL.mul(0.12).add(0.78)) : smoothstep(0, 0.08, dotNL.add(edge)).mul(dotNL.mul(0.5).add(0.5));
+    const irradiance = tone.mul(lightColor).toVar();
     const self = this as N;
     const halfDir = lightDirection.add(positionViewDirection).normalize();
     const dotVH = positionViewDirection.dot(halfDir).clamp();

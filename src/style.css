@@ -141,6 +141,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c9a0; col
 .av-swatches .sw { width: 30px; height: 30px; padding: 0; border: 0; cursor: pointer; clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); transition: transform .25s var(--pop); }
 .av-swatches .sw:hover { transform: scale(1.15); }
 .av-swatches .sw.on { transform: scale(1.2) rotate(30deg); outline: 3px solid var(--ink); outline-offset: -3px; }
+.av-body { display: grid; gap: 10px; }
+.av-body[hidden] { display: none; }
+.av-slider { display: grid; grid-template-columns: 6.4em 1fr 3.8em; align-items: center; gap: 8px; font: 800 13px var(--body); }
+.av-slider input { width: 100%; min-width: 0; margin: 0; height: 28px; accent-color: var(--sea); cursor: pointer; touch-action: pan-y; }
+.av-slider output { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .av-foot { display: flex; gap: 8px; margin-top: auto; }
 .av-credit { margin: 0; font-size: 11px; font-weight: 700; color: var(--muted); }
 .av-credit a { color: var(--coral-d); }
@@ -156,7 +161,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c9a0; col
 .cs-head h2 { flex: 1; margin: 0; font: 700 clamp(26px, 4vw, 34px)/1.1 var(--disp); color: var(--deep); }
 .cs-close { width: 40px; height: 40px; flex: none; }
 .cs-sub { margin: .2em 0 .9em; font-size: 14px; font-weight: 700; color: var(--muted); }
-.cs-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.cs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (min-width: 900px) { .cs-grid { grid-template-columns: repeat(7, 1fr); gap: 10px; } .cs-grid .cs-item b { font-size: 16px; } }
 .cs-item { display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 8px 8px 12px; border: 0; cursor: pointer; font-family: var(--body); color: var(--ink); background: var(--paper-2); clip-path: polygon(0 4%, 6% 0, 94% 0, 100% 4%, 100% 96%, 94% 100%, 6% 100%, 0 96%); transition: background .2s, color .2s, transform .25s var(--pop); animation: itemIn .45s var(--out) both; }
 .cs-item:focus-visible { outline: none; }
 .cs-item b { font: 700 20px/1.1 var(--disp); }

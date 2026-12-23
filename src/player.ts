@@ -3,12 +3,12 @@ import { heightAt, onDock, DOCK, caveFloor, caveLocal, CAVE } from './world/terr
 import { waveHeight } from './world/water';
 import type { Obstacle } from './world/props';
 import type { Input } from './input';
-import type { Avatar, Motion } from './avatar/avatar';
+import { FULL_SPEED, type Avatar, type Motion } from './avatar/avatar';
 
 /** Lo que el jugador lee de la entrada: el teclado del PC o un mando remoto (src/coop). */
 export type Controls = Pick<Input, 'move' | 'yaw' | 'crouch' | 'sprint' | 'roll' | 'jump'>;
 
-const SPEED = 5.5;
+const SPEED = FULL_SPEED;
 const MAX_DEPTH = -3.4;  // límite de profundidad a nado
 const SWIM_FROM = -0.55; // por debajo de esto, nada en vez de andar
 const LIMIT = 125;       // borde del mundo
@@ -74,13 +74,18 @@ export class Player {
   onLand: ((x: number, y: number, z: number, power: number) => void) | null = null;
   onJump: ((x: number, y: number, z: number) => void) | null = null;
   private tgt = new THREE.Vector2();
-  private motion: Motion = { speed: 0, swimming: false, t: 0 };
+  private motion: Motion = { speed: 0, swimming: false, t: 0, turn: 0, accel: 0, ground: (x, z) => {
+    // punto en los ejes del personaje → mundo; en el muelle y la cueva el suelo es llano
+    if (this.flat) return 0;
+    const p = this.group.position, s = Math.sin(this.group.rotation.y), c = Math.cos(this.group.rotation.y);
+    return Math.max(-0.4, heightAt(p.x + x * c + z * s, p.z - x * s + z * c)) - p.y;
+  } };
+  private flat = false;
+  private lastSpeed = 0; private lastHeading = 0;
   avatar: Avatar | null = null;
   private holder = new THREE.Group();
-  /** altura objetivo del avatar (m) y giro para que mire a +Z del jugador (se ajusta según el modelo) */
-  static AVATAR_HEIGHT = 1.7;
-  /** altura real del avatar modular a escala 1 (medida en el juego: cabeza y pelo incluidos) */
-  static MODEL_HEIGHT = 2.19;
+  /** altura del muñeco de respaldo (m; el avatar trae ya la suya, en sus medidas) y giro del avatar para que mire a +Z del jugador (se ajusta según el modelo) */
+  static AVATAR_HEIGHT = 1.75;
   static AVATAR_YAW = 0;
 
   /** Sustituye el cuerpo procedural por el avatar modular cuando termina de cargar. */
@@ -88,7 +93,6 @@ export class Player {
     this.avatar = a;
     this.body.visible = false;
     this.holder.rotation.y = Player.AVATAR_YAW;
-    this.holder.scale.setScalar(Player.AVATAR_HEIGHT / Player.MODEL_HEIGHT);
     this.holder.add(a.root);
     this.group.add(this.holder);
   }
@@ -110,7 +114,7 @@ export class Player {
       this.rollT -= dt;
       target.set(Math.sin(this.heading), Math.cos(this.heading)).multiplyScalar(ROLL_V * Math.min(1, this.rollT / ROLL_T + 0.35));
     }
-    this.vel.lerp(target, 1 - Math.exp(-(this.airborne ? 4 : 12) * dt));
+    this.vel.lerp(target, 1 - Math.exp(-(this.airborne ? 4 : target.lengthSq() > this.vel.lengthSq() ? 9 : 12) * dt)); // arranca con algo más de peso del que frena
 
     const p = this.group.position;
     // dentro de la cueva se camina por su suelo (por debajo de la meseta) y no se puede salir por las paredes
@@ -175,6 +179,12 @@ export class Player {
       this.group.rotation.y = this.heading;
     }
     const mo = this.motion; mo.speed = speed / SPEED; mo.swimming = this.swimming; mo.t = t;
+    this.flat = dock || this.inCave;
+    if (dt > 0) {
+      const dh = this.heading - this.lastHeading;
+      mo.turn = Math.atan2(Math.sin(dh), Math.cos(dh)) / dt; mo.accel = (speed - this.lastSpeed) / dt;
+    }
+    this.lastHeading = this.heading; this.lastSpeed = speed;
     mo.airborne = this.airborne; mo.crouch = crouch; mo.sprint = input.sprint;
     this.avatar?.update(dt, mo);
     this.phase += speed * dt * 1.7;

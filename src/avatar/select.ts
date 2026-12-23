@@ -1,32 +1,41 @@
 import * as THREE from 'three';
 import type { Gfx } from '../gfx';
 import { Avatar } from './avatar';
-import { defaultConfig, saveConfig, CLOTH_COLORS, HAIR_COLORS, SKIN_COLORS, type AvatarConfig } from './config';
+import { cleanBody, type BodyShape } from './body';
+import { defaultConfig, newConfig, saveConfig, CLOTH_COLORS, HAIR_COLORS, SKIN_COLORS, type AvatarConfig } from './config';
 
 export interface Preset { name: string; desc: string; cfg: AvatarConfig }
 
 /** Crea una configuración a partir de la de por defecto: solo se indican las piezas y colores que cambian. */
-const preset = (name: string, desc: string, parts: AvatarConfig['parts'], colors: AvatarConfig['colors']): Preset => {
+const preset = (name: string, desc: string, parts: AvatarConfig['parts'], colors: AvatarConfig['colors'], body: Partial<BodyShape>): Preset => {
   const cfg = defaultConfig();
   Object.assign(cfg.parts, parts);
   Object.assign(cfg.colors, colors);
+  cfg.body = cleanBody(body);
   return { name, desc, cfg };
 };
 
-/** Personajes listos para jugar: dos de aspecto masculino y dos femenino (índices dentro de CATEGORIES). */
+/** Personajes listos para jugar: los tres aventureros y cuatro hechos por piezas: dos de aspecto masculino y dos femenino (índices dentro de CATEGORIES). */
 export const PRESETS: Preset[] = [
+  { name: 'Chico trotamundos', desc: 'Túnica, faja y a explorar', cfg: newConfig() },
+  { name: 'Chica trotamundos', desc: 'Coleta alta y paso ligero', cfg: { ...newConfig(), hero: { age: 'girl', colors: {} } } },
+  { name: 'Peque trotamundos', desc: 'Bufanda y mucha curiosidad', cfg: { ...newConfig(), hero: { age: 'child', colors: {} } } },
   preset('Explorador', 'Barba y ganas de playa',
     { Head: 0, Eyes: 1, EyeBrow: 1, Nose: 1, Hair: 1, FacialHair: 0, Top: 0, Bottom: 1, Shoes: 2 },
-    { Head: SKIN_COLORS[2], EyeBrow: HAIR_COLORS[1], Hair: HAIR_COLORS[1], FacialHair: HAIR_COLORS[1], Top: CLOTH_COLORS[2], Bottom: CLOTH_COLORS[8], Shoes: CLOTH_COLORS[0] }),
+    { Head: SKIN_COLORS[2], EyeBrow: HAIR_COLORS[1], Hair: HAIR_COLORS[1], FacialHair: HAIR_COLORS[1], Top: CLOTH_COLORS[2], Bottom: CLOTH_COLORS[8], Shoes: CLOTH_COLORS[0] },
+    { height: 1.8, build: 1.08, shoulders: 1.08 }),
   preset('Aventurera', 'Lista para la cueva',
     { Head: 1, Eyes: 3, EyeBrow: 2, Nose: 2, Hair: 10, Earring: 0, Top: 2, Bottom: 1, Shoes: 0 },
-    { Head: SKIN_COLORS[1], EyeBrow: HAIR_COLORS[3], Hair: HAIR_COLORS[3], Top: CLOTH_COLORS[0], Bottom: CLOTH_COLORS[4], Shoes: CLOTH_COLORS[7] }),
+    { Head: SKIN_COLORS[1], EyeBrow: HAIR_COLORS[3], Hair: HAIR_COLORS[3], Top: CLOTH_COLORS[0], Bottom: CLOTH_COLORS[4], Shoes: CLOTH_COLORS[7] },
+    { height: 1.7, build: 0.92, shoulders: 0.93, hips: 1.08 }),
   preset('Navegante', 'Gafas y rumbo fijo',
     { Head: 2, Eyes: 5, EyeBrow: 4, Nose: 0, Hair: 2, Glasses: 0, Top: 1, Bottom: 0, Shoes: 1 },
-    { Head: SKIN_COLORS[6], EyeBrow: HAIR_COLORS[0], Hair: HAIR_COLORS[0], Glasses: CLOTH_COLORS[1], Top: CLOTH_COLORS[3], Bottom: CLOTH_COLORS[7], Shoes: CLOTH_COLORS[8] }),
+    { Head: SKIN_COLORS[6], EyeBrow: HAIR_COLORS[0], Hair: HAIR_COLORS[0], Glasses: CLOTH_COLORS[1], Top: CLOTH_COLORS[3], Bottom: CLOTH_COLORS[7], Shoes: CLOTH_COLORS[8] },
+    { height: 1.78, build: 0.98, shoulders: 1.05 }),
   preset('Inventora', 'Con lazo y mil ideas',
     { Head: 3, Eyes: 7, EyeBrow: 3, Nose: 3, Hair: 6, Bow: 0, Earring: 2, Top: 0, Bottom: 1, Shoes: 2 },
-    { Head: SKIN_COLORS[4], EyeBrow: HAIR_COLORS[0], Hair: HAIR_COLORS[0], Bow: CLOTH_COLORS[6], Top: CLOTH_COLORS[5], Bottom: CLOTH_COLORS[8], Shoes: CLOTH_COLORS[1] }),
+    { Head: SKIN_COLORS[4], EyeBrow: HAIR_COLORS[0], Hair: HAIR_COLORS[0], Bow: CLOTH_COLORS[6], Top: CLOTH_COLORS[5], Bottom: CLOTH_COLORS[8], Shoes: CLOTH_COLORS[1] },
+    { height: 1.66, build: 0.96, shoulders: 0.94, hips: 1.1 }),
 ];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => {
@@ -129,7 +138,7 @@ export class CharacterSelect {
     if (move) this.items[i].focus({ preventScroll: false });
   }
 
-  /** Columnas reales de la rejilla (4 en escritorio, 2 en móvil). */
+  /** Columnas reales de la rejilla (7 en escritorio, 2 en móvil). */
   private get cols() {
     const grid = this.items[0].parentElement as HTMLElement;
     return getComputedStyle(grid).gridTemplateColumns.split(' ').length || 2;
@@ -159,10 +168,9 @@ export class CharacterSelect {
     sun.position.set(2, 4, 5);
     scene.add(sun, avatar.root);
     avatar.root.rotation.y = -0.35; // de tres cuartos
-    avatar.root.scale.setScalar(1.7 / 2.19); // misma escala que en el juego (1,70 m)
     const cam = new THREE.PerspectiveCamera(30, TW / TH, 0.1, 20);
-    cam.position.set(0, 1.05, 4.3);
-    cam.lookAt(0, 0.86, 0);
+    cam.position.set(0, 1.1, 4.3);
+    cam.lookAt(0, 0.95, 0);
     for (let i = 0; i < PRESETS.length; i++) {
       await avatar.apply(PRESETS[i].cfg);
       avatar.update(1 / 60, { speed: 0, swimming: false, t: 0 }); // pose de reposo
