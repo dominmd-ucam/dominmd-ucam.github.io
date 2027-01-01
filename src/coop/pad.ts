@@ -26,7 +26,7 @@ const support = gameSupport();
 if (!support.ok) { solo.disabled = true; solo.querySelector('small')!.textContent = support.reason ?? 'Este móvil no puede mover la isla 3D'; }
 
 let link: Link<HostMsg, PadMsg> | null = null;
-const st = { x: 0, y: 0, s: false, j: 0, k: 0 };
+const st = { x: 0, y: 0, s: false, j: 0, k: 0, e: 0 };
 let wantOut = false, timer = 0, lock: { release(): Promise<void> } | null = null;
 const send = () => link?.send({ t: 'in', ...st });
 const buzz = (ms: number) => navigator.vibrate?.(ms);
@@ -61,7 +61,7 @@ async function connect() {
       $('dot').style.background = m.color; $('who').textContent = `J${m.n + 1}`; $('state').textContent = 'En la isla'; buzz(60);
     } else if (m.t === 'lleno') { msg.textContent = 'La partida está llena (máximo 4 invitados).'; wantOut = true; }
     else if (m.t === 'fuera') { wantOut = true; msg.textContent = 'El anfitrión ha cerrado tu mando.'; }
-    else if (m.t === 'estado') { $('crouch').classList.toggle('on', m.crouch); $('state').textContent = m.swim ? 'Nadando' : m.crouch ? 'Agachado' : 'En la isla'; }
+    else if (m.t === 'estado') { $('crouch').classList.toggle('on', m.crouch); $<HTMLButtonElement>('act').disabled = !m.act; $('act').textContent = m.act || 'Coger'; $('state').textContent = m.swim ? 'Nadando' : m.crouch ? 'Agachado' : 'En la isla'; }
   };
   link.onClose = () => {
     link = null; clearInterval(timer);
@@ -128,6 +128,7 @@ stick.addEventListener('pointercancel', release);
 
 const tap = (id: string, fn: () => void) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); send(); });
 tap('jump', () => { st.j++; buzz(25); });
+tap('act', () => { st.e++; buzz(25); });
 tap('crouch', () => { st.k++; buzz(15); });
 const run = $('run');
 run.addEventListener('pointerdown', (e) => { e.preventDefault(); runHeld = true; st.s = true; run.classList.add('on'); send(); });

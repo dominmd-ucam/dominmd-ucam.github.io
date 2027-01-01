@@ -168,12 +168,10 @@ test.describe('misiones y puzles', () => {
     // tótems: misma ruta que con E (girar cada uno hasta su símbolo)
     await page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.debugTotems([1, 2, 3]));
     expect(await page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.state.west)).toBe(true);
-    // cofre: acercarse y pulsar E
+    // cofre: con las dos runas encendidas aún falta la llave (tests/carry.spec.ts la consigue y lo abre)
     const chest = await page.evaluate(() => { const s = (window as unknown as { __dbg: { puzzles: { spots: { x: number; z: number }[] } } }).__dbg.puzzles.spots; return s[s.length - 1]; });
     await page.evaluate(([x, z]) => { (window as unknown as { __dbg: Dbg }).__dbg.player.place(x, z); }, [chest.x + 1.4, chest.z + 0.6]);
-    await expect.poll(() => page.evaluate(() => document.getElementById('prompt')?.textContent ?? ''), { timeout: 20_000 }).toContain('Abrir el cofre');
-    await page.keyboard.press('e');
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.state.chest), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.getElementById('prompt')?.textContent ?? ''), { timeout: 20_000 }).toContain('falta la llave');
     expect(errors).toEqual([]);
   });
 });

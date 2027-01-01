@@ -4,6 +4,7 @@ import { BodyRig, cleanBody, type BodyShape } from './body';
 import { HERO_BONES, HERO_BUILD, HERO_FILE, HERO_SKIRT, HERO_ZONES, PAINT_GAIN, cleanHeroBody, heightOf, heroColor, heroHeight, type HeroConfig, type Zone } from './hero';
 import { refine } from './refine';
 import { Soft } from './soft';
+import { Grip, type Hold } from './grip';
 import { CATEGORIES, LOCKS, SKIN_COLORS, type AvatarConfig, defaultConfig } from './config';
 
 const BASE = `${import.meta.env.BASE_URL}models/avatar/`;
@@ -29,6 +30,8 @@ export interface Motion {
   /** velocidad de giro (rad/s) y aceleración hacia delante (m/s²): el cuerpo se inclina con ellas */ turn?: number; accel?: number;
   /** altura del suelo (m, respecto a los pies del personaje) en un punto dado en sus ejes: los pies se apoyan en las cuestas */
   ground?: (x: number, z: number) => number;
+  /** lo que lleva en las manos (o está cogiendo o dejando) */
+  hold?: Hold | null;
 }
 
 /** Clips de Moves.glb (Universal Animation Library de Quaternius, CC0, pasados al esqueleto Mixamo con scripts/retarget-ual.mjs). */
@@ -510,8 +513,8 @@ export class Avatar {
   }
   private _stance = [new THREE.Vector2(), new THREE.Vector2()];
 
-  /** Mueve el tobillo (`dy` arriba, `dx` a su izquierda, `dz` adelante; cm) doblando la rodilla (dos huesos) y gira el pie: `pitch` con la pendiente, `yaw` la punta. */
-  private plant(side: 'Left' | 'Right', dy: number, pitch: number, dx = 0, dz = 0, yaw = 0) {
+  /** Mueve el tobillo (`dy` arriba, `dx` a su izquierda, `dz` adelante; cm) doblando la rodilla (dos huesos) y gira el pie: `pitch` con la pendiente, `yaw` la punta. `open`: la rodilla va hacia delante y abierta hacia fuera. */
+  private plant(side: 'Left' | 'Right', dy: number, pitch: number, dx = 0, dz = 0, yaw = 0, open = 0) {
     this.leg(side);
     const { _h: h, _k: k, _f: f, _t: t, _d: d, _n: n, _v: v } = this;
     const hips = this.bones.mixamorigHips, up = this.bones[`mixamorig${side}UpLeg`], lo = this.bones[`mixamorig${side}Leg`], ft = this.bones[`mixamorig${side}Foot`];
@@ -520,7 +523,8 @@ export class Avatar {
     d.subVectors(t, h);
     const len = THREE.MathUtils.clamp(d.length(), Math.abs(a - b) + 1, (a + b) * 0.998);
     d.normalize(); t.copy(h).addScaledVector(d, len);
-    n.subVectors(k, h); n.addScaledVector(d, -n.dot(d));
+    if (open) n.set(side === 'Left' ? open : -open, 1, 0); else n.subVectors(k, h);
+    n.addScaledVector(d, -n.dot(d));
     if (n.lengthSq() < 1) n.set(0, 1, 0).addScaledVector(d, -d.y); // pierna recta: la rodilla dobla hacia delante
     n.normalize();
     const c = THREE.MathUtils.clamp((a * a + len * len - b * b) / (2 * a * len), -1, 1);
@@ -585,6 +589,56 @@ export class Avatar {
   }
   private clavicle: Record<string, THREE.Quaternion> = {};
 
+  /* ---------- objetos en las manos ---------- */
+  /** se crea la primera vez que coge algo */
+  grip: Grip | null = null;
+  /** Giro de reposo de un hueso respecto a su padre, según la postura de enlace del esqueleto. */
+  private bindLocal(name: string): THREE.Quaternion {
+    let q = this.bind.get(name);
+    if (!q) {
+      const i = this.skeleton.bones.findIndex((b) => b.name === name), p = this.skeleton.bones.findIndex((b) => b === this.skeleton.bones[i].parent);
+      const turn = (k: number) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(this.skeleton.boneInverses[k])); // ya invertido
+      q = turn(p).multiply(turn(i).invert());
+      this.bind.set(name, q);
+    }
+    return q;
+  }
+  private bind = new Map<string, THREE.Quaternion>();
+
+  /** Flexiona las piernas sin mover los pies del sitio y echa el tronco hacia delante, para llegar a algo que está en el suelo. */
+  private crouch(k: number) {
+    if (k <= 0.001) return;
+    const drop = this.body.legLen / this.armature.scale.x * 0.5 * k, hips = this.bones.mixamorigHips, back = drop * 0.3;
+    hips.position.z += drop; hips.position.y -= back;
+    this.plant('Left', drop, 0, 0, back, 0, 0.45); this.plant('Right', drop, 0, 0, back, 0, 0.45);
+    this.swing('mixamorigSpine', 0.55 * k); this.swing('mixamorigSpine1', 0.35 * k); this.swing('mixamorigSpine2', 0.2 * k);
+    this.swing('mixamorigNeck', -0.45 * k);
+  }
+
+  private hipAvg = NaN;
+  private carry(h: Hold, dt: number) {
+    // vaivén de la cadera al andar: el objeto sube y baja con el cuerpo
+    const hip = -this.bones.mixamorigHips.position.z;
+    this.hipAvg = Number.isNaN(this.hipAvg) ? hip : this.hipAvg + (hip - this.hipAvg) * (1 - Math.exp(-3 * dt));
+    this.crouch(h.bend);
+    // de pie con el peso delante, el tronco se echa un poco atrás
+    const back = h.weight * (1 - h.bend) * 0.07;
+    if (back > 0.001) this.swing('mixamorigSpine', -back);
+    h.pose((hip - this.hipAvg) * this.armature.scale.x);
+    this.grip ??= new Grip(this.bones, (n) => this.bindLocal(n));
+    this.armature.updateWorldMatrix(true, false);
+    const meshes = [...this.slots.values()].flatMap((g) => g.children as THREE.SkinnedMesh[]);
+    // lo que falte para llegar lo pone la espalda, no los brazos estirados: los personajes de brazos cortos se inclinan más
+    for (let i = 0, lean = 0; i < 8 && h.weight > 0 && lean < 1; i++) {
+      const miss = this.grip.missing(h, this.armature, meshes) + 1;
+      if (miss <= 0) break;
+      const more = Math.min(0.3, miss * 0.035);
+      lean += more;
+      this.swing('mixamorigSpine', more * 0.5 * h.weight); this.swing('mixamorigSpine1', more * 0.5 * h.weight); this.swing('mixamorigNeck', -more * 0.4 * h.weight);
+    }
+    this.grip.apply(h, this.armature, meshes);
+  }
+
   /** Los paños de la falda siguen a los muslos: cada mitad a su pierna y algo a la otra, para que la tela no se parta. */
   private sway() {
     const flex = (['Left', 'Right'] as const).map((s) => {
@@ -600,6 +654,7 @@ export class Avatar {
   }
 
   update(dt: number, m: Motion) {
+    this.grip?.restore();
     if (this.acts.size) { this.pick(m); this.stride(dt, m.speed * FULL_SPEED, !!m.sprint); this.blend(dt); }
     else this.mixer.update(dt);
     this.placeHips();
@@ -612,6 +667,7 @@ export class Avatar {
       this.swing('mixamorigRightArm', -2.6 * m.wave + Math.sin(m.t * 9) * 0.25 * m.wave);
       this.swing('mixamorigRightForeArm', -0.5 * m.wave + Math.sin(m.t * 9) * 0.45 * m.wave);
     }
+    if (m.hold) { if (this.acts.size) this.carry(m.hold, dt); else m.hold.pose(0); } else this.hipAvg = NaN;
     if (this.slots.has('Hero')) { this.sway(); this.soft.update(dt, !!m.airborne); }
     if (this.acts.size) return; // con clips no hace falta el balanceo de abajo
     const k = Math.min(1, m.speed);

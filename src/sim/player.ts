@@ -39,6 +39,7 @@ const JUMP_V = 7.2, GRAVITY = 22; // salto de ~1,2 m
 const ROLL_T = 0.75, ROLL_V = 9;   // voltereta: duración y velocidad
 const JUMP_BUFFER = 0.12; // si pulsas saltar un poco antes de tocar el suelo, el salto se guarda y sale al aterrizar
 const COYOTE = 0.1;       // tras caminar por un borde aún puedes saltar durante este tiempo
+const LOADED = 0.5;        // y al llevar algo en brazos
 const LEDGE = 0.7;        // desnivel (m) a partir del cual se deja de pegar al suelo y se cae
 const BODY_R = 0.35;      // radio del jugador contra los obstáculos
 
@@ -60,6 +61,10 @@ export class PlayerSim {
   squash = 0;
   /** giro (rad/s) y aceleración (m/s²) del último paso, para inclinar el cuerpo */
   turn = 0; accel = 0;
+  /** lleva algo en brazos: anda despacio y no corre, salta, rueda ni se agacha */
+  loaded = false;
+  /** sitio y orientación que debe tomar para coger o dejar algo: mientras no es null, va solo hasta ahí y espera */
+  stand: { x: number; z: number; heading: number } | null = null;
   /** altura a la que flota nadando (el avatar animado va tumbado y flota más arriba) */
   swimY = -0.85;
   private rollT = 0;
@@ -82,6 +87,14 @@ export class PlayerSim {
   get rolling() { return this.rollT > 0; }
   get horizontalSpeed() { return Math.hypot(this.vx, this.vz); }
 
+  /** ya está en `stand`, quieto y mirando hacia donde toca */
+  get arrived() {
+    const s = this.stand;
+    if (!s) return false;
+    const d = s.heading - this.heading;
+    return Math.hypot(s.x - this.x, s.z - this.z) < 0.03 && Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.05;
+  }
+
   /** sitios a los que no se puede ir (borde del mundo, paredes de la cueva, agua honda); los objetos los resuelve slide() */
   private allowed(nx: number, nz: number): boolean {
     const w = this.world;
@@ -94,14 +107,21 @@ export class PlayerSim {
   /** Avanza `dt` segundos. `t` es el tiempo de simulación (para las olas). */
   step(dt: number, input: SimControls, t: number) {
     const w = this.world;
+    const stand = this.stand;
+    if (stand || this.loaded) input.jump = input.roll = false;
     const sy = Math.sin(input.yaw), cy = Math.cos(input.yaw);
     // dirección relativa a la cámara
     const wx = input.move.x * cy - input.move.y * sy;
     const wz = -input.move.x * sy - input.move.y * cy;
-    const crouch = this.crouch = input.crouch && !this.swimming;
-    this.sprint = input.sprint;
-    const mult = this.swimming ? 0.6 : crouch ? CROUCH : input.sprint ? SPRINT : 1;
+    const crouch = this.crouch = input.crouch && !this.swimming && !this.loaded && !stand;
+    const sprint = this.sprint = input.sprint && !this.loaded && !stand;
+    const mult = this.swimming ? 0.6 : this.loaded ? LOADED : crouch ? CROUCH : sprint ? SPRINT : 1;
     let tx = wx * this.speed * mult, tz = wz * this.speed * mult;
+    if (stand) {
+      // se acerca andando y frena al llegar
+      const dx = stand.x - this.x, dz = stand.z - this.z, d = Math.hypot(dx, dz), v = Math.min(2, d * 9);
+      tx = d > 0.01 ? (dx / d) * v : 0; tz = d > 0.01 ? (dz / d) * v : 0;
+    }
     // voltereta: impulso hacia delante que no se puede frenar hasta que acaba
     if (input.roll) {
       input.roll = false;
@@ -113,15 +133,15 @@ export class PlayerSim {
       tx = Math.sin(this.heading) * v; tz = Math.cos(this.heading) * v;
     }
     const speeding = tx * tx + tz * tz > this.vx * this.vx + this.vz * this.vz;
-    const k = 1 - Math.exp(-(this.airborne ? 4 : speeding ? 9 : 12) * dt); // arranca con algo más de peso del que frena
+    const k = 1 - Math.exp(-(stand ? 25 : this.airborne ? 4 : speeding ? 9 : 12) * dt); // arranca con algo más de peso del que frena
     this.vx += (tx - this.vx) * k; this.vz += (tz - this.vz) * k;
 
     // dentro de la cueva se camina por su suelo (por debajo de la meseta) y no se puede salir por las paredes
     const cf = w.caveFloor(this.x, this.z);
     this.inCave = !Number.isNaN(cf) && this.y < cf + 1.5;
-    const c = slide(this.x, this.z, this.vx, this.vz, dt, w.obstacles, BODY_R);
+    const c = slide(this.x, this.z, this.vx, this.vz, dt, w.obstacles, BODY_R, this.inCave);
     this.vx = c.vx; this.vz = c.vz;
-    const clear = (x: number, z: number) => isClear(w.obstacles, x, z, BODY_R - 0.02);
+    const clear = (x: number, z: number) => isClear(w.obstacles, x, z, BODY_R - 0.02, this.inCave);
     if (this.allowed(c.x, c.z)) { this.x = c.x; this.z = c.z; }
     else if (this.allowed(c.x, this.z) && clear(c.x, this.z)) { this.x = c.x; this.vz = 0; }
     else if (this.allowed(this.x, c.z) && clear(this.x, c.z)) { this.z = c.z; this.vx = 0; }
@@ -164,10 +184,10 @@ export class PlayerSim {
 
     const speed = this.horizontalSpeed;
     const lastHeading = this.heading;
-    if (speed > 0.4) {
-      let d = Math.atan2(this.vx, this.vz) - this.heading;
+    if (stand || speed > 0.4) {
+      let d = (stand ? stand.heading : Math.atan2(this.vx, this.vz)) - this.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.heading += d * (1 - Math.exp(-14 * dt));
+      this.heading += d * (1 - Math.exp(-(this.loaded ? 9 : 14) * dt));
     }
     if (dt > 0) {
       const dh = this.heading - lastHeading;

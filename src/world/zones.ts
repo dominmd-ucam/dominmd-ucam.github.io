@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAVE, CHEST, DEAD_ENDS, PLOTS, caveFloorY, heightAt, type Plot } from './terrain';
+import { CAVE, CHEST, DEAD_ENDS, PLOTS, caveFloor, caveFloorY, heightAt, type Plot } from './terrain';
 import type { Obstacle } from './props';
 import { batchStatic } from './batch';
 import { stoneGeometry, stoneMaterial } from './stone';
@@ -69,7 +69,7 @@ function puzzlePlot(root: THREE.Object3D, p: Plot, obstacles: Obstacle[]) {
   const y = heightAt(p.x, p.z);
   add(g, new THREE.CylinderGeometry(0.55, 0.7, 0.9, 8), dark, 0, y + 0.4, 0);
   add(g, new THREE.CylinderGeometry(0.7, 0.6, 0.12, 8), slab, 0, y + 0.9, 0);
-  obstacles.push({ x: p.x, z: p.z, r: 0.75 });
+  obstacles.push({ x: p.x, z: p.z, r: 0.75, top: !Number.isNaN(caveFloor(p.x, p.z)) }); // el de la meseta del sur queda justo encima del túnel
 }
 
 /** Arena amontonada alrededor del cofre de la playa (el cofre, que se abre, lo pone puzzles.ts). */

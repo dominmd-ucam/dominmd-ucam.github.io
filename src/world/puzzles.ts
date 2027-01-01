@@ -4,6 +4,7 @@ import type { Obstacle } from './props';
 import { stoneMaterial } from './stone';
 import { addGlow, type GlowLight } from '../glow';
 import { t } from '../i18n';
+import { COLORS, COLOR_NAME, GLYPH_NAME, canvasTex, glyph, type Glyph } from './glyphs';
 
 /*
  * Puzles de la isla (las parcelas y el cofre los reserva src/data/zones.json; aquí está lo que se mueve):
@@ -11,47 +12,18 @@ import { t } from '../i18n';
  *   las cuatro losas de colores en ese orden. Si te equivocas, se apagan y vuelves a empezar.
  * - Meseta oeste, «Tótems del sol»: tres tótems de piedra (con una gema de color encima) que giran con E.
  *   La combinación está grabada en la tablilla de la cueva: cada color con su símbolo, mirando hacia fuera.
- * - Cofre de la playa: tiene dos cerraduras de runa, una por puzle. Con las dos encendidas, se abre.
+ * - Cofre de la playa: tiene dos cerraduras de runa, una por puzle. Con las dos encendidas, se abre con la llave que dan
+ *   las piedras rúnicas de la meseta del sur (runes.ts).
  */
 
-type Glyph = 0 | 1 | 2 | 3; // sol, luna, ola, hoja
-const GLYPH_NAME = () => [t('sol', 'sun'), t('luna', 'moon'), t('ola', 'wave'), t('hoja', 'leaf')];
-const COLORS = ['#2fd3c4', '#ff7a59', '#ffc857', '#a77bff']; // turquesa, coral, oro, violeta
-const COLOR_NAME = () => [t('turquesa', 'teal'), t('coral', 'coral'), t('dorado', 'gold'), t('violeta', 'violet')];
 /** Combinación de los tótems (turquesa, coral, dorado) y secuencia de las losas: fijas, para que la tablilla siempre valga. */
 const TOTEM_GOAL: Glyph[] = [1, 2, 3];
 const PLATE_SEQ = [2, 0, 3, 1];
 
-export interface PuzzleState { east: boolean; west: boolean; chest: boolean }
+export interface PuzzleState { east: boolean; west: boolean; /** piedras rúnicas de la meseta del sur (runes.ts) */ stones: boolean; chest: boolean }
 export interface ZoneTarget { d: number; label: string; run: () => void }
 interface Spot { x: number; z: number; y?: number; reach?: number; readonly label: string; run: () => void }
 
-/** Dibuja un símbolo con trazo grueso centrado en (cx, cy). */
-function glyph(g: CanvasRenderingContext2D, k: Glyph, cx: number, cy: number, s: number, color: string) {
-  g.save(); g.translate(cx, cy); g.strokeStyle = color; g.fillStyle = color; g.lineWidth = s * 0.12; g.lineCap = 'round'; g.lineJoin = 'round';
-  g.beginPath();
-  if (k === 0) { // sol
-    g.arc(0, 0, s * 0.22, 0, Math.PI * 2); g.fill(); g.beginPath();
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.moveTo(Math.cos(a) * s * 0.33, Math.sin(a) * s * 0.33); g.lineTo(Math.cos(a) * s * 0.46, Math.sin(a) * s * 0.46); }
-    g.stroke();
-  } else if (k === 1) { // luna
-    g.arc(0, 0, s * 0.4, 0.35 * Math.PI, 1.65 * Math.PI, false);
-    g.arc(s * 0.16, -s * 0.02, s * 0.3, 1.5 * Math.PI, 0.5 * Math.PI, true);
-    g.closePath(); g.fill();
-  } else if (k === 2) { // ola: dos ondas
-    for (const y of [-0.13, 0.17]) {
-      g.moveTo(-s * 0.42, y * s);
-      for (let i = 1; i <= 16; i++) { const x = -0.42 + (i / 16) * 0.84; g.lineTo(x * s, (y + Math.sin(i / 16 * Math.PI * 2) * 0.1) * s); }
-    }
-    g.stroke();
-  } else { // hoja
-    g.moveTo(0, -s * 0.44); g.quadraticCurveTo(s * 0.38, 0, 0, s * 0.4); g.quadraticCurveTo(-s * 0.38, 0, 0, -s * 0.44); g.fill();
-    g.strokeStyle = 'rgba(40,30,20,.55)'; g.lineWidth = s * 0.05; g.beginPath(); g.moveTo(0, -s * 0.3); g.lineTo(0, s * 0.46); g.stroke();
-  }
-  g.restore();
-}
-
-function canvasTex(c: HTMLCanvasElement) { const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4; return tx; }
 
 /** Cara de piedra con un símbolo grabado que brilla. */
 function runeFace(k: Glyph): THREE.CanvasTexture {
@@ -195,10 +167,10 @@ export class Puzzles {
     if (state.chest) this.lidAngle = -1.9;
     this.chestLid.rotation.x = this.lidAngle;
     const st = this.state;
-    this.spots.push({ x: CHEST.x, z: CHEST.z, reach: 2.3, run: () => this.openChest(), get label() {
+    this.spots.push({ x: CHEST.x, z: CHEST.z, reach: 2.3, run: () => this.tryChest(), get label() {
       const n = +st.east + +st.west;
       return st.chest ? t('Cofre abierto', 'Open chest')
-        : n === 2 ? t('Abrir el cofre', 'Open the chest')
+        : n === 2 ? t('Cofre cerrado (falta la llave)', 'Locked chest (key missing)')
           : t(`Cofre cerrado (${n}/2 runas)`, `Locked chest (${n}/2 runes)`);
     } });
   }
@@ -231,7 +203,7 @@ export class Puzzles {
   }
   tabletRead = false;
 
-  private openChest() {
+  private tryChest() {
     if (this.state.chest) return;
     if (!(this.state.east && this.state.west)) {
       this.onNote(t('Cofre cerrado', 'Locked chest'),
@@ -239,6 +211,14 @@ export class Puzzles {
           `It has two rune-shaped locks (${this.solvedRunes}/2 lit). They light up when you solve the puzzles on both plateaus.`));
       return;
     }
+    this.onNote(t('Falta la llave', 'The key is missing'), this.state.stones
+      ? t('Las runas están encendidas. Trae en las manos la llave que apareció en la meseta del sur, encima de la cueva.', 'The runes are lit. Bring the key that appeared on the south plateau, above the cave, in your hands.')
+      : t('Las runas están encendidas, pero hace falta la llave: aparece al poner las tres piedras rúnicas en sus losas, en la meseta del sur, encima de la cueva.', 'The runes are lit, but you need the key: it appears when the three rune stones are on their slabs, on the south plateau, above the cave.'));
+  }
+
+  /** La llave ya está en la cerradura. */
+  unlock() {
+    if (this.state.chest) return;
     this.state.chest = true; this.save(); this.onSolve('chest');
   }
 

@@ -5,6 +5,7 @@ import type { Obstacle } from './world/props';
 import type { Input } from './input';
 import { FULL_SPEED, type Avatar, type Motion } from './avatar/avatar';
 import { PlayerSim, type SimWorld } from './sim/player';
+import type { Carrier } from './world/carry';
 
 /** Lo que el jugador lee de la entrada: el teclado del PC o un mando remoto (src/coop). */
 export type Controls = Pick<Input, 'move' | 'yaw' | 'crouch' | 'sprint' | 'roll' | 'jump'>;
@@ -82,6 +83,8 @@ export class Player {
     return Math.max(-0.4, heightAt(p.x + x * c + z * s, p.z - x * s + z * c)) - p.y;
   } };
   avatar: Avatar | null = null;
+  /** lo que puede llevar en brazos (src/world/carry.ts) */
+  carrier: Carrier | null = null;
   private holder = new THREE.Group();
   /** altura del muñeco de respaldo (m; el avatar trae ya la suya, en sus medidas) y giro del avatar para que mire a +Z del jugador (se ajusta según el modelo) */
   static AVATAR_HEIGHT = 1.75;
@@ -105,6 +108,7 @@ export class Player {
   step(dt: number, input: Controls, t: number) {
     this.savePrev();
     this.sim.swimY = this.avatar?.animated ? -0.25 : -0.85; // con los clips de natación el cuerpo va tumbado: flota más arriba
+    this.carrier?.step(dt);
     this.sim.step(dt, input, t);
     this.vel.set(this.sim.vx, this.sim.vz);
   }
@@ -139,8 +143,10 @@ export class Player {
     const mo = this.motion; mo.speed = speed / FULL_SPEED; mo.swimming = s.swimming; mo.t = t;
     mo.turn = s.turn; mo.accel = s.accel;
     mo.airborne = s.airborne; mo.crouch = s.crouch; mo.sprint = s.sprint;
+    mo.hold = this.carrier?.render(a) ?? null;
     this.avatar?.update(dt, mo);
     if (this.avatar) return; // el muñeco de respaldo está oculto
+    mo.hold?.pose(0);
     this.phase += speed * dt * 1.7;
     const k = Math.min(1, speed / FULL_SPEED), sw0 = Math.sin(this.phase) * 0.9 * k;
     if (s.swimming) {
@@ -155,6 +161,7 @@ export class Player {
       this.armL.rotation.x = -sw0 * 0.8; this.armR.rotation.x = sw0 * 0.8;
       this.body.position.y = Math.abs(Math.cos(this.phase)) * 0.06 * k;
       this.body.rotation.x = 0.06 * k;
+      if (mo.hold) this.armL.rotation.x = this.armR.rotation.x = -1.2 * mo.hold.weight;
     }
   }
 }

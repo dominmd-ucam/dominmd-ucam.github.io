@@ -86,6 +86,19 @@ test.describe('jugar en dos pantallas', () => {
     await expect.poll(async () => { const n = await near(host, 'host'); return n ? Math.hypot(n.x - before.x, n.z - before.z) : 0; }, { timeout: 60_000 }).toBeGreaterThan(2);
     await touch('touchEnd', 80, 552); // se suelta cuando el PC ya lo ha visto moverse
 
+    // el invitado coge la caja de la meseta y el PC lo ve con ella en brazos
+    await page.evaluate(() => {
+      type D = { player: { place(x: number, z: number): void; update(dt: number, c: unknown, t: number): void; sim: { heading: number } }; input: unknown; runes: { world: { props: { code: number; x: number; z: number }[] } }; carrier: { action(): { run(): void } | null; sim: { phase: string } } };
+      const d = (window as unknown as { __dbg: D }).__dbg, crate = d.runes.world.props.find((o) => o.code === 1)!, k = 1 - 0.9 / Math.hypot(crate.x, crate.z);
+      d.player.place(crate.x * k, crate.z * k); d.player.sim.heading = Math.atan2(crate.x, crate.z);
+      d.carrier.action()!.run();
+      for (let i = 0; i < 240 && d.carrier.sim.phase !== 'carry'; i++) d.player.update(1 / 60, d.input, i / 60); // a mano: con dos islas en la CI van a 1 fps
+    });
+    await expect.poll(() => host.evaluate(() => {
+      const g = [...(window as unknown as { __dbg: { coop: { guests: Map<unknown, { puppet?: { held: { code: number } } }> } } }).__dbg.coop.guests.values()][0];
+      return g.puppet?.held.code;
+    }), { timeout: 60_000 }).toBe(1);
+
     // sale de la partida: el PC lo quita y el móvil sigue jugando solo
     await page.click('.coop-chip-x');
     await expect.poll(() => host.evaluate(() => document.querySelectorAll('.coop-list li').length), { timeout: 15_000 }).toBe(0);

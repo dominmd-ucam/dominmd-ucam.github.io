@@ -7,6 +7,8 @@ export interface Obstacle {
   box?: { hw: number; hd: number; rot: number };
   /** no choca: solo aparta vegetación y cámara (las casas los usan junto a su caja) */
   ghost?: boolean;
+  /** está en lo alto de la meseta de la cueva: no estorba a quien pasa por dentro */
+  top?: boolean;
 }
 
 export interface Contact { x: number; z: number; vx: number; vz: number }
@@ -37,19 +39,20 @@ function overlap(o: Obstacle, x: number, z: number, radius: number): [number, nu
   return [nx * c + nz * s, -nx * s + nz * c, depth];
 }
 
-/** ¿Hay hueco para un círculo de radio `radius` en (x, z)? */
-export const isClear = (obstacles: readonly Obstacle[], x: number, z: number, radius: number) =>
-  obstacles.every((o) => !overlap(o, x, z, radius));
+/** ¿Hay hueco para un círculo de radio `radius` en (x, z)? `under`: dentro de la cueva, lo que hay encima (`top`) no cuenta. */
+export const isClear = (obstacles: readonly Obstacle[], x: number, z: number, radius: number, under = false) =>
+  obstacles.every((o) => (under && o.top) || !overlap(o, x, z, radius));
 
 /**
  * Avanza un paso de `dt` segundos: saca el círculo de lo que pisa y quita de la velocidad solo lo que entra en el obstáculo,
  * así lo que queda es el deslizamiento a lo largo de su borde. Varias pasadas resuelven los rincones entre dos obstáculos.
  */
-export function slide(x: number, z: number, vx: number, vz: number, dt: number, obstacles: readonly Obstacle[], radius: number): Contact {
+export function slide(x: number, z: number, vx: number, vz: number, dt: number, obstacles: readonly Obstacle[], radius: number, under = false): Contact {
   let px = x + vx * dt, pz = z + vz * dt;
   for (let pass = 0; pass < 4; pass++) {
     let touched = false;
     for (const o of obstacles) {
+      if (under && o.top) continue;
       const hit = overlap(o, px, pz, radius);
       if (!hit) continue;
       const [nx, nz, depth] = hit;
@@ -61,5 +64,5 @@ export function slide(x: number, z: number, vx: number, vz: number, dt: number, 
     if (!touched) return { x: px, z: pz, vx, vz };
   }
   // encajonado entre varios (la última pasada aún empujaba): si queda algo pisado, mejor no moverse
-  return isClear(obstacles, px, pz, radius - 0.02) ? { x: px, z: pz, vx, vz } : { x, z, vx: 0, vz: 0 };
+  return isClear(obstacles, px, pz, radius - 0.02, under) ? { x: px, z: pz, vx, vz } : { x, z, vx: 0, vz: 0 };
 }

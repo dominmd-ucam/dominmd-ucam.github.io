@@ -26,7 +26,7 @@ function load(): Saved { try { return JSON.parse(localStorage.getItem(KEY) ?? '{
 
 export class QuestStore {
   private s = load();
-  readonly puzzles: PuzzleState = { east: false, west: false, chest: false, ...this.s.puzzles };
+  readonly puzzles: PuzzleState = { east: false, west: false, stones: false, chest: false, ...this.s.puzzles };
   readonly visited = new Set(this.s.visited ?? []);
   readonly done = new Set(this.s.done ?? []);
   tracked: string | null = this.s.tracked ?? null;
