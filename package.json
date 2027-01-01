@@ -11,12 +11,13 @@
     "avatar:optimize": "node scripts/optimize-avatar.mjs",
     "og:image": "node scripts/og-image.mjs",
     "captures": "node scripts/captures.mjs",
-    "lint": "oxlint src scripts tests server",
+    "lint": "oxlint src scripts tests test-unit server",
     "deadcode": "knip",
     "duplicates": "jscpd",
     "size": "node scripts/size-budget.mjs",
     "check": "npm run lint && npm run deadcode && npm run duplicates",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:unit": "node --test 'test-unit/*.test.ts'"
   },
   "dependencies": {
     "@fontsource/fredoka": "^5.3.0",

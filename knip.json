@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "entry": ["scripts/*.mjs"],
-  "project": ["src/**/*.{ts,mjs}", "scripts/**/*.mjs", "tests/**/*.ts"],
+  "entry": ["scripts/*.mjs", "test-unit/*.test.ts"],
+  "ignore": ["server/**"],
+  "project": ["src/**/*.{ts,mjs}", "scripts/**/*.mjs", "tests/**/*.ts", "test-unit/**/*.ts"],
   "ignoreDependencies": ["@fontsource/fredoka", "@fontsource/nunito", "meshoptimizer", "sharp"]
 }

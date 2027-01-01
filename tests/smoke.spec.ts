@@ -133,12 +133,12 @@ test.describe('misiones y puzles', () => {
     await skipCharSelect(page);
     await page.goto('./?modo=3d');
     await expect.poll(() => page.evaluate(() => document.getElementById('hud')?.hidden === false), { timeout: 200_000, intervals: [2000] }).toBe(true);
-    type Dbg = { player: { group: { position: { set(x: number, y: number, z: number): void } } }; heightAt(x: number, z: number): number; puzzles: { plateCenters: number[][]; plateStep: number; plateOn: number; debugTotems(s: number[]): void; state: Record<string, boolean> }; quests: { current: { id: string } | null } };
+    type Dbg = { player: { place(x: number, z: number): void }; heightAt(x: number, z: number): number; puzzles: { plateCenters: number[][]; plateStep: number; plateOn: number; debugTotems(s: number[]): void; state: Record<string, boolean> }; quests: { current: { id: string } | null } };
     // tracker visible con la primera misión
     await expect.poll(() => page.evaluate(() => document.getElementById('quest')?.textContent ?? '')).toContain('Misu');
     // losas del eco: pisar en el orden 2, 0, 3, 1 (saliendo de cada una)
     const plates = await page.evaluate(() => ((window as unknown as { __dbg: Dbg }).__dbg).puzzles.plateCenters);
-    const goTo = (x: number, z: number) => page.evaluate(([x, z]) => { const d = (window as unknown as { __dbg: Dbg }).__dbg; d.player.group.position.set(x, d.heightAt(x, z), z); }, [x, z]);
+    const goTo = (x: number, z: number) => page.evaluate(([x, z]) => { (window as unknown as { __dbg: Dbg }).__dbg.player.place(x, z); }, [x, z]);
     const plate = () => page.evaluate(() => { const p = (window as unknown as { __dbg: Dbg }).__dbg.puzzles; return [p.plateStep, p.plateOn]; });
     for (const [k, i] of [2, 0, 3, 1].entries()) {
       // las losas se comprueban en el bucle de render: se espera a que lo note antes de salir de ella
@@ -153,7 +153,7 @@ test.describe('misiones y puzles', () => {
     expect(await page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.state.west)).toBe(true);
     // cofre: acercarse y pulsar E
     const chest = await page.evaluate(() => { const s = (window as unknown as { __dbg: { puzzles: { spots: { x: number; z: number }[] } } }).__dbg.puzzles.spots; return s[s.length - 1]; });
-    await page.evaluate(([x, z]) => { const d = (window as unknown as { __dbg: Dbg }).__dbg; d.player.group.position.set(x, d.heightAt(x, z), z); }, [chest.x + 1.4, chest.z + 0.6]);
+    await page.evaluate(([x, z]) => { (window as unknown as { __dbg: Dbg }).__dbg.player.place(x, z); }, [chest.x + 1.4, chest.z + 0.6]);
     await expect.poll(() => page.evaluate(() => document.getElementById('prompt')?.textContent ?? ''), { timeout: 20_000 }).toContain('Abrir el cofre');
     await page.keyboard.press('e');
     await expect.poll(() => page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.state.chest), { timeout: 20_000 }).toBe(true);

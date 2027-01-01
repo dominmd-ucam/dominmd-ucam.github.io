@@ -23,6 +23,8 @@ jobs:
       - run: npm ci
       # lint sin `any`, código muerto y código duplicado (README, «Comprobaciones»)
       - run: npm run check
+      # reglas del juego sin navegador (src/sim): tardan menos de un segundo
+      - run: npm run test:unit
       - run: npm run build
         env:
           VITE_API_URL: ${{ vars.API_URL }}
