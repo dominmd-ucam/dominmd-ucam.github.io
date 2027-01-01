@@ -5,6 +5,8 @@ export class Ambience {
   private birdBus!: GainNode;
   private wave!: GainNode;
   private foam!: GainNode;
+  private rain: { body: GainNode; hiss: GainNode; lp: BiquadFilterNode } | null = null;
+  private noise: AudioBuffer | null = null;
   muted = false;
   private night = 0;
   private volume = 0.75;
@@ -28,6 +30,7 @@ export class Ambience {
       this.wave = noise('lowpass', 480, 0.5, 0.1);
       this.foam = noise('bandpass', 2600, 0.6, 0.02);
       noise('bandpass', 380, 0.8, 0.04);
+      this.noise = buf;
       this.scheduleWave();
       this.scheduleBird();
     } catch { this.ac = null; }
@@ -63,6 +66,46 @@ export class Ambience {
     const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
     const ng = ac.createGain(); ng.gain.value = v * 0.8;
     n.connect(f).connect(ng).connect(this.master); n.start(t);
+  }
+
+  /** Lluvia: un cuerpo grave y un siseo agudo. En la cueva (`muffled`) se oye apagada. Se llama cada fotograma. */
+  setRain(v: number, muffled: boolean) {
+    const ac = this.ac; if (!ac || !this.noise) return;
+    if (!this.rain) {
+      if (v <= 0) return;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000; lp.connect(this.master);
+      const layer = (type: BiquadFilterType, f: number, rate: number) => {
+        const s = ac.createBufferSource(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = rate;
+        const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = 0.4;
+        const g = ac.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(lp); s.start(); return g;
+      };
+      this.rain = { body: layer('bandpass', 900, 0.9), hiss: layer('highpass', 4200, 1.1), lp };
+    }
+    const t = ac.currentTime;
+    this.rain.body.gain.setTargetAtTime(v * 0.13, t, 0.4);
+    this.rain.hiss.gain.setTargetAtTime(v * 0.05, t, 0.4);
+    this.rain.lp.frequency.setTargetAtTime(muffled ? 650 : 9000, t, 0.25);
+    this.night = v; // con lluvia los pájaros se callan
+  }
+
+  /** Trueno a los `delay` segundos. `near` 0–1: cerca restalla; lejos solo retumba, grave y largo. */
+  thunder(delay: number, near: number) {
+    const ac = this.ac; if (!ac || !this.noise || this.muted || ac.state !== 'running') return;
+    const t0 = ac.currentTime + delay, len = 3.2 + 2.2 * (1 - near);
+    const src = (rate: number, dur: number) => { const s = ac.createBufferSource(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = rate; s.start(t0, Math.random() * 2); s.stop(t0 + dur); return s; };
+    const lp = ac.createBiquadFilter(), g = ac.createGain();
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(140 + 500 * near, t0); lp.frequency.exponentialRampToValueAtTime(60, t0 + len);
+    const v = 0.5 + 0.7 * near;
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(v, t0 + 0.05 + 0.25 * (1 - near));
+    for (let i = 1; i < 6; i++) g.gain.exponentialRampToValueAtTime(v * (0.35 + Math.random() * 0.5) * (1 - i / 6.5), t0 + (len * i) / 6.5); // ecos irregulares
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    src(0.35, len).connect(lp).connect(g).connect(this.master);
+    if (near > 0.45) { // chasquido
+      const hp = ac.createBiquadFilter(), c = ac.createGain();
+      hp.type = 'bandpass'; hp.frequency.value = 1800; hp.Q.value = 0.5;
+      c.gain.setValueAtTime(0.5 * near, t0); c.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+      src(1, 0.4).connect(hp).connect(c).connect(this.master);
+    }
   }
 
   /** 0 de día → 1 de noche: de noche hay menos pájaros. */

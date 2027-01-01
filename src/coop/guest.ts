@@ -66,6 +66,9 @@ export class CoopGuest {
     void afterReveal.then(() => this.connect());
   }
 
+  /** personajes con física en esta pantalla, aparte del nuestro (para el agua que levantan): aquí ninguno */
+  *runners(): Generator<Player> { /* los compañeros solo se dibujan */ }
+
   /** para el contador de la interfaz (no se usa en el invitado) */
   get count() { return this.mates.size; }
 
