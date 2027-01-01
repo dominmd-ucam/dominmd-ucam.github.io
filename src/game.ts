@@ -48,6 +48,7 @@ import { CharacterSelect } from './avatar/select';
 import { Coop } from './coop/host';
 import { installWet } from './storm/wet';
 import { Storm } from './storm';
+import { FixedStep } from './sim/fixedStep';
 
 installToon(); // antes de compilar ningún material
 const q = detectQuality();
@@ -455,9 +456,13 @@ function checkZones(p: THREE.Vector3) {
 // THREE.Timer sustituye a Clock (obsoleto): con connect() ignora el tiempo en que la pestaña está oculta y no da un salto enorme al volver
 const timer = new THREE.Timer();
 timer.connect(document);
+/** reglas del jugador a 60 pasos por segundo, pase lo que pase con los fps; el dibujo interpola entre los dos últimos */
+const sim = new FixedStep(60);
 /** altura de la mirada de la cámara sobre los pies (con el personaje de 1,70 m; baja con el pequeño) */
 let EYE = 1.15;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), camHead = new THREE.Vector3();
+/** altura amortiguada del punto que sigue la cámara y cuánto de la distancia deja libre lo que hay detrás (1 = toda) */
+let focusY = 0, camReach = 1;
 function camBlocked(p: THREE.Vector3): boolean {
   // en la cueva la cámara no sale del túnel (salvo hacia la boca)
   if (player.inCave) return caveLocal(p.x, p.z)[0] > CAVE.notch - 0.4 && Number.isNaN(caveFloor(p.x, p.z, 0.3));
@@ -475,13 +480,16 @@ function frame(timestamp: number) {
   if (first) timer.reset(); // el primer fotograma llega tras una carga larga: sin esto el primer delta sería de varios segundos
   timer.update(timestamp);
   const raw = Math.max(0, timer.getDelta()), dt = Math.min(raw, 0.05), t = timer.getElapsed();
+  if (first) sim.reset();
   // con un velo con desenfoque a pantalla completa (menú, ficha de proyecto, libro de visitas) la isla no se ve
   const veiled = menu.open || ui.isOpen || (guestbook?.open ?? false);
   adaptive.tick(raw * 1000, settings.value.resolution === 'auto' && !veiled); // congelada, los fotogramas son baratos y subiría el dpr sin motivo
   input.enabled = !blocked();
   input.update();
   touchTips.update(dt, Math.hypot(input.move.x, input.move.y) > 0.3, input.sprint, blocked());
-  player.update(dt, input, t);
+  // paso fijo: con 30 fps tocan 2 pasos por fotograma, con 144 fps casi siempre 0 o 1; la pose se interpola
+  const alpha = sim.advance(Math.min(raw, 0.25), (h) => player.step(h, input, t)); // t: el mismo reloj que las olas que se ven
+  player.render(alpha, dt, t);
   EYE += (1.15 * Math.min(1, (player.avatar?.height ?? 1.7) / 1.65) - EYE) * Math.min(1, dt * 6);
   coop.update(dt, t, input.yaw);
   interactables.update(t, player.group.position);
@@ -522,12 +530,22 @@ function frame(timestamp: number) {
   if (avatarUI?.open) { input.yaw = player.group.rotation.y; input.pitch = 0.12; input.dist = 3.8; camDistChanged = true; }
   else if (camDistChanged && !avatarUI?.open) { input.dist = CAMERA_DIST[settings.value.camera]; camDistChanged = false; }
   const fp = coop.focus(pp); // con invitados, la cámara se aleja para que quepan todos
+  // la altura que sigue la cámara va amortiguada (más en el aire): saltar o subir un escalón no sacude la imagen
+  if (first) focusY = fp.y;
+  else focusY += (fp.y - focusY) * (1 - Math.exp(-(player.airborne ? 4 : 12) * dt));
+  fp.y = focusY;
   const camDist = player.inCave ? Math.min(input.dist, 4.5) : (input.dist + coop.spread) * camAspectDist, camPitch = player.inCave ? Math.min(input.pitch, 0.3) : input.pitch;
   const cp = Math.cos(camPitch);
   camPos.set(fp.x + Math.sin(input.yaw) * cp * camDist, fp.y + EYE + Math.sin(camPitch) * camDist, fp.z + Math.cos(input.yaw) * cp * camDist);
   if (player.inCave) camPos.y = THREE.MathUtils.clamp(camPos.y, pp.y + 0.6, pp.y + 2.3); // bajo el techo
   else camPos.y = Math.max(camPos.y, heightAt(camPos.x, camPos.z) + 0.8, 0.6);
-  for (let k = 0; k < 14 && camBlocked(camPos); k++) camPos.lerp(camHead.set(fp.x, fp.y + EYE, fp.z), 0.12);
+  // si algo tapa al personaje, la cámara se acerca de golpe (para no ver a través de la roca) y vuelve a alejarse despacio
+  camHead.set(fp.x, fp.y + EYE, fp.z);
+  let k = 0;
+  for (; k < 14 && camBlocked(camPos); k++) camPos.lerp(camHead, 0.12);
+  const reach = 0.88 ** k;
+  camReach = first || reach < camReach ? reach : camReach + (reach - camReach) * (1 - Math.exp(-3 * dt));
+  if (camReach < reach) camPos.sub(camHead).multiplyScalar(camReach / reach).add(camHead);
   camLook.set(fp.x, fp.y + EYE - 0.15, fp.z);
   if (first) camera.position.copy(camPos);
   else camera.position.lerp(camPos, 1 - Math.exp(-14 * dt));
