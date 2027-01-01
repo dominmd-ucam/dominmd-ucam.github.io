@@ -25,8 +25,14 @@ interface Settings {
   lookSens: number;
   /** invertir el eje vertical de la cámara */
   invertY: boolean;
+  /** tormenta: de vez en cuando, siempre o nunca */
+  storm: StormMode;
+  /** relámpagos con parpadeo y sacudidas de cámara (apagado de serie con «reducir movimiento») */
+  flashes: boolean;
 }
 
+export type StormMode = 'auto' | 'always' | 'never';
+export const STORM_MODES: StormMode[] = ['auto', 'always', 'never'];
 export const LOOK_SENS = [0.5, 0.75, 1, 1.5, 2];
 export const CAMERA_DIST = [5.5, 8.5, 13];
 export const BACKENDS: Backend[] = ['webgl', 'webgpu'];
@@ -34,7 +40,7 @@ export const RESOLUTIONS: Resolution[] = ['auto', 'high', 'medium', 'low'];
 export const RESOLUTION_LABEL: Record<Resolution, string> = { auto: 'AUTO', high: 'ALTA', medium: 'MEDIA', low: 'BAJA' };
 
 const KEY = 'portfolio-settings-v1';
-const defaults: Settings = { sound: true, volume: 6, shadows: true, effects: true, ghosts: true, resolution: 'auto', camera: 1, backend: 'webgl', graphics: 'auto', fps: false, lookSens: 2, invertY: false };
+const defaults: Settings = { sound: true, volume: 6, shadows: true, effects: true, ghosts: true, resolution: 'auto', camera: 1, backend: 'webgl', graphics: 'auto', fps: false, lookSens: 2, invertY: false, storm: 'auto', flashes: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 
 type Listener = (s: Settings, key: keyof Settings) => void;
 
