@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { chromium } from '@playwright/test';
 const b = await chromium.launch();
 // Uso: npm run build && npx vite preview --port 4173, y en otra terminal: node scripts/medir-pies.mjs [nombre=puerto ...]
 // Mide cuánto resbala el pie apoyado del protagonista (m/s, mediana/p90) al arrancar, andar, correr y frenar, en un tramo llano de la isla.
