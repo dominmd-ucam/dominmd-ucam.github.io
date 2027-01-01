@@ -4,7 +4,7 @@ import type { Quality } from '../quality';
 import { Avatar } from './avatar';
 import { cleanBody, type BodyShape } from './body';
 import { wetA, wetFlash } from '../storm/wet';
-import { Stage, type Layout, type Place } from './stage';
+import { Stage, type Layout } from './stage';
 import { defaultConfig, newConfig, saveConfig, CLOTH_COLORS, HAIR_COLORS, SKIN_COLORS, type AvatarConfig } from './config';
 
 interface Preset { name: string; desc: string; cfg: AvatarConfig }
@@ -50,8 +50,8 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') 
 
 /** Lado de las miniaturas (px). */
 const TS = 144;
-/** Escenario y composición del selector (ver stage.ts). */
-const PLACE: Place = 'mirador', LAYOUT: Layout = 'grupo';
+/** Composición del selector (ver stage.ts). */
+const LAYOUT: Layout = 'grupo';
 /** Dibuja sin la lluvia ni los relámpagos de la isla, que llegan a todos los materiales. */
 function dry<T>(draw: () => T): T {
   const wet = wetA.slice(), flash = wetFlash.slice();
@@ -150,7 +150,7 @@ export class CharacterSelect {
   prepare(): Promise<void> {
     return this.loading ??= (async () => {
       this.pickCurrent();
-      const stage = new Stage(PLACE, this.q.shadows ? Math.min(2048, this.q.shadowMap) : 0);
+      const stage = new Stage(this.q.shadows ? Math.min(2048, this.q.shadowMap) : 0);
       stage.layout = LAYOUT;
       this.stage = stage;
       this.frame();

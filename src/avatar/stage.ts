@@ -7,7 +7,6 @@ import type { AvatarConfig } from './config';
  * Escenario del selector de personaje: una escena propia con pedestal y luz de tres puntos. Los personajes entran corriendo, se suben al pedestal y saludan.
  * No sabe nada del DOM ni del renderer: quien la usa llama a `update`, coloca el encuadre con `frame` y dibuja `scene` con `camera`.
  */
-export type Place = 'mirador' | 'templo' | 'hoguera';
 /** `solo`: uno en el pedestal; `grupo`: los vecinos esperan detrás. */
 export type Layout = 'solo' | 'grupo';
 
@@ -17,11 +16,8 @@ interface Look {
   key: [string, number, number[]]; fill: [string, number, number[]]; rim: [string, number, number[]];
   ground: string; stone: string;
 }
-const LOOKS: Record<Place, Look> = {
-  mirador: { sky: ['#3f86cf', '#f2a07c', '#ffd98f'], fog: ['#f0ad86', 14, 60], hemi: ['#ffe3d6', '#6d8a6a', 1.15], key: ['#ffdcae', 2.5, [-3.4, 2.6, 3.8]], fill: ['#9cc4ff', 0.7, [4, 2, 3]], rim: ['#ff9a5c', 3, [3, 2.6, -4]], ground: '#6f9a45', stone: '#a5957e' },
-  templo: { sky: ['#071a22', '#0e3038', '#14444a'], fog: ['#0d2d35', 5, 19], hemi: ['#a9dfe2', '#16343a', 0.95], key: ['#fff0d0', 2.3, [-2.6, 3.2, 3.8]], fill: ['#4ad0d8', 0.7, [4, 1, 2]], rim: ['#58f0e6', 2.8, [2, 2.4, -4]], ground: '#22403f', stone: '#566b68' },
-  hoguera: { sky: ['#0b1236', '#2a2f66', '#6a4a7a'], fog: ['#2c2c58', 7, 30], hemi: ['#8f9ae0', '#4a3a3a', 0.95], key: ['#ffbd7d', 2.6, [3, 1.9, 3.6]], fill: ['#6f8cff', 0.95, [-4, 3, 2]], rim: ['#9fb6ff', 2.6, [-3, 4, -4]], ground: '#4b6244', stone: '#77717f' },
-};
+/** Cima al atardecer. */
+const LOOK: Look = { sky: ['#3f86cf', '#f2a07c', '#ffd98f'], fog: ['#f0ad86', 14, 60], hemi: ['#ffe3d6', '#6d8a6a', 1.15], key: ['#ffdcae', 2.5, [-3.4, 2.6, 3.8]], fill: ['#9cc4ff', 0.7, [4, 2, 3]], rim: ['#ff9a5c', 3, [3, 2.6, -4]], ground: '#6f9a45', stone: '#a5957e' };
 const STEP = 0.16, R = 0.82;
 
 /**
@@ -77,7 +73,6 @@ export class Stage {
   turn = 0; zoom = 0;
   private decor = new THREE.Group();
   private lights = new THREE.Group();
-  private fire: THREE.PointLight | null = null;
   private tick: ((t: number, dt: number) => void)[] = [];
   private actors: Actor[] = [];
   private pool: Avatar[] = [];
@@ -87,9 +82,9 @@ export class Stage {
   /** luz principal, la que da sombra */
   key: THREE.DirectionalLight | null = null;
 
-  constructor(place: Place, private shadows = 2048) {
+  constructor(private shadows = 2048) {
     this.scene.add(this.decor, this.lights);
-    this.setPlace(place);
+    this.build();
   }
 
   /* ---------- personajes ---------- */
@@ -156,10 +151,8 @@ export class Stage {
   }
 
   /* ---------- decorado ---------- */
-  setPlace(place: Place) {
-    this.decor.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh || (o as THREE.Points).isPoints) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
-    this.decor.clear(); this.lights.clear(); this.tick = []; this.fire = null;
-    const L = LOOKS[place], rnd = dice(place.length * 977);
+  private build() {
+    const L = LOOK, rnd = dice(7 * 977);
     this.scene.fog = new THREE.Fog(L.fog[0], L.fog[1], L.fog[2]); this.scene.background = new THREE.Color(L.fog[0]);
     this.lights.add(new THREE.HemisphereLight(L.hemi[0], L.hemi[1], L.hemi[2]));
     for (const [n, [c, k, p]] of [L.key, L.fill, L.rim].entries()) {
@@ -169,8 +162,8 @@ export class Stage {
       this.lights.add(l, l.target);
     }
     this.sky(L.sky);
-    this.dais(L.stone, rnd, place === 'templo');
-    this[place](L, rnd);
+    this.dais(L.stone, rnd);
+    this.hilltop(L, rnd);
   }
 
   private add(g: THREE.BufferGeometry, color: string | THREE.Material, shadow = true) {
@@ -194,21 +187,16 @@ export class Stage {
   }
 
   /** Pedestal: un disco central y un anillo de losas sueltas. */
-  private dais(stone: string, rnd: () => number, runes: boolean) {
+  private dais(stone: string, rnd: () => number) {
     const base = new THREE.Color(stone);
     const top = this.add(new THREE.CylinderGeometry(R - 0.1, R - 0.06, STEP, 48), stone); top.position.y = STEP / 2;
-    const groove = this.add(new THREE.RingGeometry(R - 0.24, R - 0.215, 64), runes ? this.basic(new THREE.Color('#7ffff0').multiplyScalar(1.6)) : base.clone().multiplyScalar(0.55).getStyle(), false); groove.rotation.x = -Math.PI / 2; groove.position.y = STEP + 0.002;
+    const groove = this.add(new THREE.RingGeometry(R - 0.24, R - 0.215, 64), base.clone().multiplyScalar(0.55).getStyle(), false); groove.rotation.x = -Math.PI / 2; groove.position.y = STEP + 0.002;
     const n = 14;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2, s = new THREE.Shape(), w = Math.PI / n - 0.025, r0 = R - 0.085, r1 = R + 0.17 + rnd() * 0.05;
       s.absarc(0, 0, r1, -w, w, false); s.absarc(0, 0, r0, w, -w, true);
       const g = new THREE.ExtrudeGeometry(s, { depth: STEP * (0.55 + rnd() * 0.2), bevelSize: 0.012, bevelThickness: 0.014, bevelSegments: 2, curveSegments: 6 });
       const m = this.add(g, base.clone().multiplyScalar(0.84 + rnd() * 0.24).getStyle()); m.rotation.set(-Math.PI / 2, 0, a);
-    }
-    if (runes) {
-      const pts: THREE.Mesh[] = [];
-      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2, m = this.add(new THREE.PlaneGeometry(0.035, 0.09 + 0.04 * (i % 3)), this.basic(new THREE.Color('#7ffff0').multiplyScalar(1.5), { transparent: true }), false); m.rotation.set(-Math.PI / 2, 0, -a); m.position.set(Math.sin(a) * (R - 0.16), STEP + 0.003, Math.cos(a) * (R - 0.16)); pts.push(m); }
-      this.tick.push((t) => pts.forEach((m, i) => { (m.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.55 * Math.max(0, Math.sin(t * 1.6 - i * 0.52)); }));
     }
   }
 
@@ -243,13 +231,8 @@ export class Stage {
     for (const [x, y, z, s, k = 1] of list) { const m = this.add(this.rough(new THREE.IcosahedronGeometry(s, 2), s * 0.16, rnd), color); m.position.set(x, y, z); m.scale.y = k; m.rotation.y = rnd() * 6; }
   }
 
-  private pine(x: number, y: number, z: number, h: number, color: string, rnd: () => number) {
-    const t = this.add(new THREE.CylinderGeometry(h * 0.02, h * 0.035, h * 0.4, 7), '#5b4334'); t.position.set(x, y + h * 0.15, z);
-    for (let i = 0; i < 4; i++) { const m = this.add(this.rough(new THREE.ConeGeometry(h * (0.24 - i * 0.045), h * 0.34, 9, 2), h * 0.025, rnd), new THREE.Color(color).multiplyScalar(0.85 + i * 0.1).getStyle()); m.position.set(x, y + h * (0.36 + i * 0.18), z); m.rotation.y = rnd() * 6; }
-  }
-
   /** Cima sobre el mar al atardecer. */
-  private mirador(L: Look, rnd: () => number) {
+  private hilltop(L: Look, rnd: () => number) {
     const hill = (x: number, z: number) => { const r = Math.hypot(x * 0.8, z); return -0.02 - Math.max(0, r - 3.6) ** 1.7 * 0.55 + 0.05 * Math.sin(x * 2) * Math.min(1, Math.max(0, r - 1)); };
     this.land(L.ground, 16, hill, rnd); this.tufts('#9cc65a', 900, 1.12, 4.4, hill, rnd);
     const sea = this.add(new THREE.CircleGeometry(68, 48), new THREE.MeshStandardMaterial({ color: '#4f93b4', roughness: 1 }), false); (sea.material as THREE.Material).defines = { TOON_NO_RIM: '' }; sea.rotation.x = -Math.PI / 2; sea.position.y = -7;
@@ -260,43 +243,4 @@ export class Stage {
     for (let i = 0; i < 7; i++) { const c = new THREE.Group(), x = -36 + i * 12 + rnd() * 5, y = 15 + rnd() * 9; for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1.5 + rnd() * 1.5, 12, 8), this.basic(j % 2 ? '#ffd9bd' : '#ffe9d2')); m.position.set(j * 2.1 - 3, rnd() * 0.8, rnd()); m.scale.y = 0.5; c.add(m); } c.position.set(x, y, -58); this.decor.add(c); this.tick.push((_, dt) => { c.position.x += dt * 0.12; }); }
     this.motes(46, new THREE.Color('#ffd0c0'), 0.045, [9, 3.4, 7], (i, t, p) => { p[0] = ((p[0] + t * 0.45 + 4.5) % 9) - 4.5; p[1] = (((p[1] - t * (0.08 + i % 5 * 0.02)) % 3.4) + 3.4) % 3.4 + Math.sin(t + i) * 0.1; }, rnd);
   }
-
-  /** Sala de piedra con un haz de luz. */
-  private templo(L: Look, rnd: () => number) {
-    const floor = this.add(new THREE.CircleGeometry(16, 48), L.ground, false); floor.rotation.x = -Math.PI / 2; (floor.material as THREE.Material).defines = { TOON_NO_RIM: '' };
-    for (let i = 0; i < 26; i++) { const r = 1.5 + rnd() * 5, a = rnd() * 6.28, m = this.add(new THREE.BoxGeometry(0.5 + rnd() * 0.6, 0.03, 0.4 + rnd() * 0.5), new THREE.Color(L.stone).multiplyScalar(0.55 + rnd() * 0.25).getStyle(), false); m.position.set(Math.sin(a) * r, 0.004, Math.cos(a) * r); m.rotation.y = a; }
-    for (const [i, a] of [-1.15, -0.62, 0.62, 1.15].entries()) {
-      const x = Math.sin(a) * 5, z = -Math.cos(a) * 5 + 0.6, c = new THREE.Color(L.stone).multiplyScalar(0.8).getStyle(), h = i === 3 ? 2.2 : 7;
-      const col = this.add(this.rough(new THREE.CylinderGeometry(0.42, 0.5, h, 10, 9), 0.05, rnd), c); col.position.set(x, h / 2, z);
-      const foot = this.add(this.rough(new THREE.BoxGeometry(1.35, 0.4, 1.35, 3, 1, 3), 0.05, rnd), c); foot.position.set(x, 0.2, z); foot.rotation.y = a;
-      const line = this.add(new THREE.PlaneGeometry(0.05, Math.min(h - 0.6, 3.2)), this.basic(new THREE.Color('#5ff0e6').multiplyScalar(1.3)), false); line.position.set(x - Math.sin(a) * 0.53, 1.9 - (i === 3 ? 0.7 : 0), z + Math.cos(a) * 0.53); line.rotation.y = -a; if (i === 3) line.scale.y = 0.6;
-    }
-    const wall = this.add(new THREE.CylinderGeometry(8.5, 8.5, 9, 40, 1, true), new THREE.MeshStandardMaterial({ color: '#2d4b4c', roughness: 1, side: THREE.BackSide }), false); wall.position.y = 4.5;
-    const ring = this.add(new THREE.TorusGeometry(1.75, 0.045, 8, 72), this.basic(new THREE.Color('#67fff2').multiplyScalar(1.25)), false); ring.position.set(0, 2.1, -6.4);
-    const ring2 = this.add(new THREE.TorusGeometry(1.35, 0.022, 8, 64), this.basic('#3fb9b4'), false); ring2.position.set(0, 2.1, -6.4); this.tick.push((t) => { ring2.scale.setScalar(1 + Math.sin(t * 0.9) * 0.03); });
-    for (const [r, o] of [[0.7, 0.03], [0.9, 0.025], [1.1, 0.022], [1.35, 0.018], [1.6, 0.015]]) { const m = this.add(new THREE.CylinderGeometry(r * 0.55, r, 7, 32, 1, true), this.basic('#fff0cf', { transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }), false); m.position.y = 3.5; m.receiveShadow = false; }
-    this.motes(70, new THREE.Color('#d9fff6'), 0.022, [4.5, 3.6, 4], (i, t, p) => { p[0] += Math.sin(t * 0.3 + i) * 0.25; p[1] = (p[1] + t * 0.07) % 3.6; }, rnd);
-  }
-
-  /** Claro del bosque de noche, junto al fuego. */
-  private hoguera(L: Look, rnd: () => number) {
-    const hill = (x: number, z: number) => { const r = Math.hypot(x, z); return -0.02 + Math.max(0, r - 5) * 0.12 + 0.04 * Math.sin(x * 1.7 + z) * Math.min(1, Math.max(0, r - 1)); };
-    this.land(L.ground, 34, hill, rnd); this.tufts('#67854f', 800, 1.15, 6.5, hill, rnd);
-    for (let i = 0; i < 20; i++) { const a = -1.5 + i / 19 * 3, r = 11 + rnd() * 8, x = Math.sin(a) * r, z = -Math.cos(a) * r; this.pine(x, hill(x, z), z, 4 + rnd() * 3.5, '#4d7f68', rnd); }
-    this.rocks('#7c7887', [[-2.7, 0, -1.9, 0.5, 0.8], [3.4, 0, -2.4, 0.6]], rnd);
-    // hoguera a la derecha y tienda al fondo
-    const fx = 1.5, fz = -1.15;
-    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28, m = this.add(this.rough(new THREE.IcosahedronGeometry(0.1, 1), 0.03, rnd), '#77727c'); m.position.set(fx + Math.cos(a) * 0.36, 0.04, fz + Math.sin(a) * 0.36); }
-    for (let i = 0; i < 4; i++) { const m = this.add(new THREE.CylinderGeometry(0.04, 0.05, 0.62, 7), '#5a3b28'); m.position.set(fx, 0.14, fz); m.rotation.set(1.15, i * 0.8, 0, 'YXZ'); }
-    const flames = [['#ff7a2a', 0.2, 0.62], ['#ffb040', 0.14, 0.46], ['#fff0a8', 0.08, 0.28]].map(([c, r, h]) => { const m = this.add(new THREE.ConeGeometry(r as number, h as number, 9, 3).translate(0, (h as number) / 2, 0), this.basic(new THREE.Color(c as string).multiplyScalar(1.5), { transparent: true, opacity: 0.92 }), false); m.receiveShadow = false; m.position.set(fx, 0.08, fz); return m; });
-    const fire = this.fire = new THREE.PointLight('#ff9a4a', 9, 9, 1.8); fire.position.set(fx, 0.75, fz); this.decor.add(fire);
-    this.tick.push((t) => { const f = 1 + 0.16 * Math.sin(t * 11) + 0.1 * Math.sin(t * 23.7); fire.intensity = 9 * f; flames.forEach((m, i) => { m.scale.set(1 - 0.1 * Math.sin(t * 13 + i), f * (1 + 0.12 * Math.sin(t * 9 + i * 2)), 1); m.rotation.y = t * (1 + i); m.rotation.z = 0.08 * Math.sin(t * 7 + i); }); });
-    const tent = this.add(new THREE.ConeGeometry(1.25, 1.75, 4, 1, true), new THREE.MeshStandardMaterial({ color: '#c96b52', roughness: 1, side: THREE.DoubleSide, flatShading: true })); tent.position.set(-3, 0.86, -4.4); tent.rotation.y = 0.5;
-    const door = this.add(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.33, 0, 0), new THREE.Vector3(0.33, 0, 0), new THREE.Vector3(0, 1.05, -0.5)]), this.basic('#ffc67a', { side: THREE.DoubleSide }), false); door.position.set(-2.52, 0.03, -3.52); door.rotation.y = 0.5;
-    this.motes(160, new THREE.Color('#dfe6ff'), 0.28, [110, 1, 1], (i, t, p) => { const a = (i * 2.399) % 3.1 - 1.55, e = 0.16 + ((i * 0.618) % 1) * 0.9; p[0] = Math.sin(a) * Math.cos(e) * 62; p[1] = Math.sin(e) * 62 + Math.sin(t + i) * 0.02; p[2] = -Math.cos(a) * Math.cos(e) * 62; }, rnd);
-    this.motes(34, new THREE.Color('#ffb45a').multiplyScalar(1.6), 0.028, [0.5, 2.4, 0.5], (i, t, p) => { const k = (p[1] + t * (0.35 + i % 4 * 0.1)) % 2.4; p[0] = fx + p[0] * (1 + k) + Math.sin(t * 2 + i) * 0.1 * k; p[2] += fz; p[1] = 0.3 + k; }, rnd);
-    this.motes(22, new THREE.Color('#d8ff8a').multiplyScalar(1.3), 0.04, [8, 1.6, 5], (i, t, p) => { p[0] += Math.sin(t * 0.5 + i * 2) * 0.6; p[1] += 0.2 + Math.sin(t * 0.8 + i) * 0.25; p[2] += Math.cos(t * 0.4 + i) * 0.5; }, rnd);
-  }
-
-  dispose() { this.clear(); this.decor.clear(); void this.fire; }
 }
