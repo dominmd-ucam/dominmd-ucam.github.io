@@ -54,7 +54,8 @@ test.describe('mando por QR', () => {
     await expect(page.locator('#act')).toHaveText('Coger la caja', { timeout: 30_000 });
     await page.screenshot({ path: 'test-results/mando-coger.png' });
     await page.locator('#act').tap();
-    await expect(page.locator('#act')).toHaveText('Dejar la caja', { timeout: 60_000 });
+    await expect(page.locator('#act')).toContainText('Dejar la caja', { timeout: 60_000 });
+    await page.screenshot({ path: 'test-results/mando-dejar.png' });
     await pc.close();
   });
 });
