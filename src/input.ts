@@ -1,6 +1,7 @@
-/** Teclado, ratón y joystick táctil → un único estado de entrada. */
+/** Teclado, ratón, joystick táctil y mando de consola → un único estado de entrada. */
 import { settings, LOOK_SENS } from './settings';
 import { applyDeadzone } from './deadzone';
+import { BTN, Pad, type PadState } from './gamepad';
 
 export class Input {
   move = { x: 0, y: 0 }; // x derecha, y adelante
@@ -20,6 +21,9 @@ export class Input {
   onEscape: () => void = () => {};
 
   private keys = new Set<string>();
+  private pad = new Pad();
+  private padState: PadState | null = null;
+  private lastUpdate = 0;
   private stick = { id: -1, ox: 0, oy: 0, x: 0, y: 0, over: 0 };
   private look = { id: -1, x: 0, y: 0 };
   private joy = document.getElementById('joy') as HTMLElement;
@@ -38,7 +42,13 @@ export class Input {
       if (k === 'KeyC' || k === 'ControlLeft' || k === 'ControlRight') this.toggleCrouch();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code || e.key));
-    addEventListener('blur', () => this.keys.clear());
+    // al perder el foco no llegan los «soltar»: se olvida todo para que nada se quede andando ni salte al volver
+    const release = () => {
+      this.keys.clear(); this.pad.reset(); this.jump = this.roll = false;
+      Object.assign(this.stick, { id: -1, x: 0, y: 0, over: 0 }); this.look.id = -1; this.joy.hidden = true;
+    };
+    addEventListener('blur', release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
 
     // botones táctiles de saltar y agacharse
     const press = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener('pointerdown', (e) => {
@@ -93,11 +103,36 @@ export class Input {
     document.getElementById('crouchBtn')?.classList.toggle('on', this.crouch);
   }
 
-  private sprintHeld() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.stick.id >= 0 && this.stick.over > 1.5); }
+  private sprintHeld() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.stick.id >= 0 && this.stick.over > 1.5) || !!this.padState?.sprint; }
+
+  /** Botones del mando: en el juego son acciones; con un menú o una ficha encima, las mismas teclas que usa el teclado. */
+  private padButtons(pressed: number[]) {
+    for (const b of pressed) {
+      if (this.enabled) {
+        if (b === BTN.a) this.jump = true;
+        else if (b === BTN.b) this.toggleCrouch();
+        else if (b === BTN.x) this.onInteract();
+        else if (b === BTN.start) this.onEscape();
+      } else {
+        const key = PAD_KEYS[b];
+        if (key) (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true }));
+      }
+    }
+  }
 
   update() {
+    const now = performance.now(), dt = Math.min(0.05, (now - this.lastUpdate) / 1000);
+    this.lastUpdate = now;
+    const pad = this.padState = document.hasFocus() ? this.pad.read() : null;
+    if (pad) this.padButtons(pad.pressed);
     let x = 0, y = 0;
     if (this.enabled) {
+      if (pad) {
+        x += pad.move.x; y += pad.move.y;
+        const sens = LOOK_SENS[settings.value.lookSens] ?? 1, inv = settings.value.invertY ? -1 : 1;
+        this.yaw -= pad.look.x * PAD_YAW * sens * dt;
+        this.pitch = clamp(this.pitch + pad.look.y * PAD_PITCH * sens * inv * dt, 0.08, 1.3);
+      }
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) y += 1;
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) y -= 1;
       if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
@@ -111,4 +146,8 @@ export class Input {
     this.sprint = this.enabled && this.sprintHeld() && !this.crouch;
   }
 }
+/** giro de cámara a fondo de stick (rad/s) */
+const PAD_YAW = 2.8, PAD_PITCH = 1.8;
+/** con un menú abierto: cruceta = flechas, A = aceptar, B y Start = volver */
+const PAD_KEYS: Record<number, string> = { [BTN.up]: 'ArrowUp', [BTN.down]: 'ArrowDown', [BTN.left]: 'ArrowLeft', [BTN.right]: 'ArrowRight', [BTN.a]: 'Enter', [BTN.b]: 'Escape', [BTN.start]: 'Escape' };
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));

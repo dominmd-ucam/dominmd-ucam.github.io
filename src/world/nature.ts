@@ -263,6 +263,7 @@ function roundNormals(g: THREE.BufferGeometry) {
 function patchFoliage(m: THREE.MeshStandardMaterial, uTime: { value: number }, uAlpha: { value: number }, uPlayer: { value: THREE.Vector3 }, amp: number, tint?: THREE.Color) {
   const uTint = { value: tint ?? new THREE.Color(1, 1, 1) };
   tagTsl(m, 'foliage', { uTime, uAlpha, uPlayer, uTint }, { amp, tint: !!tint });
+  m.defines = { ...m.defines, TOON_SSS: '' }; // a contraluz, el sol atraviesa las hojas (toon.ts)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime; sh.uniforms.uAlpha = uAlpha; sh.uniforms.uPlayer = uPlayer; sh.uniforms.uTint = uTint;
     sh.vertexShader = sh.vertexShader
@@ -398,7 +399,7 @@ function placeProps(obstacles: Obstacle[]): Prop[] {
     }
     if (!best) continue;
     out.push(best);
-    if (long) for (const k of [-2.4, 0, 2.4]) obstacles.push({ x: best.x + Math.sin(best.rot) * k, z: best.z + Math.cos(best.rot) * k, r: 0.7 });
+    if (long) for (const k of [-2.4, -1.2, 0, 1.2, 2.4]) obstacles.push({ x: best.x + Math.sin(best.rot) * k, z: best.z + Math.cos(best.rot) * k, r: 0.7 });
     else obstacles.push({ x: best.x, z: best.z, r: size * 0.36 });
   }
   return out;
@@ -506,7 +507,7 @@ export function buildNature(scene: THREE.Scene, obstacles: Obstacle[], tier: Tie
   let plantedOk!: () => void;
   const planted = new Promise<void>((ok) => { plantedOk = ok; });
   const ready = (async () => {
-    const gltf = await loadGLTF(`${BASE}megakit.glb`);
+    const gltf = await loadGLTF(`${BASE}megakit.glb`, { keep: false }); // se copia a BatchedMesh: no hace falta retener el original
     // geometrías por modelo y material
     const parts = new Map<Kit, Map<string, THREE.BufferGeometry>>(), lodParts = new Map<Kit, Map<string, THREE.BufferGeometry>>();
     const mats = new Map<string, THREE.MeshStandardMaterial>();

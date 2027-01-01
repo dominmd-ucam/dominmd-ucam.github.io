@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { isTouch } from './touch';
 
-export type Row =
+type Row =
   | { type: 'action'; label: string; run: () => void; warn?: boolean }
   | { type: 'toggle'; label: string; get: () => boolean; set: (v: boolean) => void }
   | { type: 'select'; label: string; options: string[]; get: () => number; set: (i: number) => void }

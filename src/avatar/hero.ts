@@ -1,11 +1,11 @@
 import { BODY_DEFAULT, BODY_FIELDS, cleanBody, type BodyShape } from './body';
 
 /*
- * Los aventureros: tres personajes propios (chico, chica y pequeño), cada uno una sola malla que modela scripts/build-hero.mjs sobre el
+ * Los aventureros: tres personajes propios (chico, chica y pequeño), cada uno una sola malla que modela scripts/build-hero.mjs y visten y pintan scripts/hero sobre el
  * mismo esqueleto que el avatar por piezas. Cada vértice lleva el número de su zona, así que los colores se eligen en el editor.
  */
 export type Age = 'adult' | 'girl' | 'child';
-export const AGES: Age[] = ['adult', 'girl', 'child'];
+const AGES: Age[] = ['adult', 'girl', 'child'];
 
 /** Altura (m) de la coronilla y del tobillo de cada uno en el diseño: 5,5, 6 y 4,5 cabezas. */
 export const HERO_BUILD: Record<Age, { tall: number; ankle: number }> = {
@@ -15,6 +15,12 @@ export const HERO_BUILD: Record<Age, { tall: number; ankle: number }> = {
 };
 /** Huesos de más, hijos de la cadera: los dos paños de la falda, cada uno con su mitad izquierda y derecha. */
 export const HERO_SKIRT = ['LeftSkirtFront', 'RightSkirtFront', 'LeftSkirtBack', 'RightSkirtBack'];
+/** Más huesos propios que puede traer un modelo, con el hueso del que cuelgan: ojos y cejas. Los mueve soft.ts. */
+export const HERO_BONES: [name: string, parent: string][] = [
+  ...HERO_SKIRT.map((n): [string, string] => [n, 'mixamorigHips']), ['Eyes', 'mixamorigHead'], ['Brows', 'mixamorigHead'],
+];
+/** Cuánto aclara el material a la pintura de la textura, que así también puede subir el color de la zona. */
+export const PAINT_GAIN = 1.35;
 export const HERO_FILE: Record<Age, string> = { adult: 'Hero.adult', girl: 'Hero.girl', child: 'Hero.child' };
 
 /** Zonas del modelo, en el orden en que las numera el generador, con su color de serie. */

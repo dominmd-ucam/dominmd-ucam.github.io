@@ -90,8 +90,12 @@ export class Dawn {
   readonly sun = new THREE.DirectionalLight('#ffb877', 3.4);
   readonly fogColor = C('#ffd9b8');
   readonly waterEnv: WaterEnv;
+  /** medio lado (m) del cuadrado que cubre la sombra y tamaño del mapa: fijan cuánto mide un téxel de sombra en el mundo */
+  shadowHalf = 30;
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
+  private readonly fwd = new THREE.Vector3();
+  private readonly center = new THREE.Vector3();
   /** exposición que aplica el postprocesado */
   exposure = 0.5;
 
@@ -115,16 +119,23 @@ export class Dawn {
     this.waterEnv.sunDir.copy(this.sunDir); // el cielo pintado comparte el vector sunDir
   }
 
-  /** La luz y su sombra siguen al jugador; `t` mueve las nubes. */
-  update(follow: THREE.Vector3, t = 0) {
+  /**
+   * La luz y su sombra siguen al jugador; `t` mueve las nubes.
+   *  - El cuadrado de sombra se adelanta hacia donde mira la cámara: detrás de ella no hace falta y delante llega más lejos.
+   *  - Su centro avanza a saltos de un téxel del mapa (en los ejes de la luz): si se moviera de forma continua, los bordes de
+   *    todas las sombras hervirían al andar, porque cada téxel caería cada vez en otro sitio.
+   */
+  update(follow: THREE.Vector3, t = 0, camera?: THREE.Camera) {
     ((this.sky.material as THREE.ShaderMaterial).uniforms.uTime as THREE.IUniform<number>).value = t;
-    // la sombra avanza a saltos de un texel justo: si siguiera al jugador sin más, sus bordes "hervirían" al andar
-    const cam = this.sun.shadow.camera, texel = (cam.right - cam.left) / this.sun.shadow.mapSize.x;
-    const right = this.right.set(0, 1, 0).cross(this.sunDir).normalize(), up = this.up.copy(this.sunDir).cross(right);
-    const a = follow.dot(right), b = follow.dot(up);
-    const at = this.sun.target.position.copy(follow)
-      .addScaledVector(right, Math.round(a / texel) * texel - a)
-      .addScaledVector(up, Math.round(b / texel) * texel - b);
-    this.sun.position.copy(at).addScaledVector(this.sunDir, 90);
+    const c = this.center.copy(follow);
+    if (camera) { camera.getWorldDirection(this.fwd).setY(0).normalize(); c.addScaledVector(this.fwd, this.shadowHalf * 0.4); }
+    // mismos ejes que la cámara de sombra de three (lookAt con arriba = +Y)
+    this.right.set(0, 1, 0).cross(this.sunDir).normalize();
+    this.up.crossVectors(this.sunDir, this.right);
+    const texel = (2 * this.shadowHalf) / this.sun.shadow.mapSize.x;
+    const r = c.dot(this.right), u = c.dot(this.up);
+    c.addScaledVector(this.right, Math.round(r / texel) * texel - r).addScaledVector(this.up, Math.round(u / texel) * texel - u);
+    this.sun.target.position.copy(c);
+    this.sun.position.copy(c).addScaledVector(this.sunDir, 90);
   }
 }

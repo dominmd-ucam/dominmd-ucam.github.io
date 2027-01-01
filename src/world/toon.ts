@@ -10,6 +10,8 @@ import * as THREE from 'three';
  * `defines: { TOON_FLAT: '' }` lo deja más plano y con el borde más nítido, como un dibujo (los aventureros).
  * `toonEdge` desplaza la frontera luz/sombra: un material puede darle ruido en su fragment shader (antes de las luces) para que el borde
  * de la sombra parezca una pincelada (lo usan las rocas). Vale 0 en el resto.
+ * `defines: { TOON_SSS: '' }` añade dispersión interna (hojas: a contraluz el sol las atraviesa), con la aproximación de Barré-Brisebois
+ * y Bouchard (GDC 2011): la luz entra por detrás, se desvía hacia la normal y sale hacia la cámara.
  * Debe llamarse antes de compilar el primer material.
  */
 export function installToon() {
@@ -28,7 +30,17 @@ export function installToon() {
       float rimV = 1.0 - saturate(dot(geometryNormal, geometryViewDir));
       float rim = smoothstep(0.55, 0.65, rimV) * smoothstep(-0.2, 0.25, dot(geometryNormal, directLight.direction));
       reflectedLight.directDiffuse += directLight.color * material.diffuseColor * rim * 0.7;
+    #endif
+    #if defined( TOON_SSS ) && NUM_DIR_LIGHTS > 0
+      // una hoja es fina: aunque otra le dé sombra le llega parte del sol, por eso se mezcla con la luz sin sombra
+      float sssB = pow(saturate(dot(geometryViewDir, -normalize(directLight.direction + geometryNormal * 0.35))), 4.0);
+      vec3 sssL = mix(directionalLights[0].color, directLight.color, 0.65);
+      reflectedLight.directDiffuse += sssL * material.diffuseColor * vec3(1.1, 1.1, 0.5) * sssB * 0.35;
     #endif`);
+  // la sombra del sol cubre un cuadrado alrededor de la cámara: sin esto se corta en línea recta; así se funde en el último 15 %
+  const sm = THREE.ShaderChunk.shadowmap_pars_fragment, end = 'return mix( 1.0, shadow, shadowIntensity );';
+  if (sm.includes(end)) THREE.ShaderChunk.shadowmap_pars_fragment = sm.replace(end, `vec2 shEdge = abs( shadowCoord.xy * 2.0 - 1.0 );
+			return mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.85, 1.0, max( shEdge.x, shEdge.y ) ) ) );`);
 }
 
 /**
