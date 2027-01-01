@@ -112,9 +112,18 @@ export class Player {
   /** Teletransporte: sin interpolar desde la posición anterior. */
   place(x: number, z: number) {
     this.sim.x = x; this.sim.z = z; this.sim.y = heightAt(x, z);
-    this.savePrev();
-    this.group.position.set(x, this.sim.y, z);
+    this.jumped();
   }
+
+  /** Las reglas han saltado a otro estado (teletransporte o una repetición que empieza): la vista no interpola desde el anterior. */
+  jumped() {
+    this.savePrev();
+    this.group.position.set(this.sim.x, this.sim.y, this.sim.z);
+    this.group.rotation.y = this.sim.heading;
+    this.onJumped?.();
+  }
+  /** aviso de salto de estado (la grabación continua empieza un tramo nuevo) */
+  onJumped: (() => void) | null = null;
 
   /** Paso y dibujo a la vez, a paso variable (los invitados del mando QR). */
   update(dt: number, input: Controls, t: number) {

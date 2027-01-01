@@ -80,6 +80,21 @@ export class PlayerSim {
   }
 
   get rolling() { return this.rollT > 0; }
+
+  /**
+   * Estado completo de las reglas, en números. Con `restore` se vuelve exactamente al mismo punto: así una repetición
+   * (src/sim/replay.ts) puede empezar en cualquier momento de la partida y dar los mismos pasos que la original.
+   */
+  snapshot(): number[] {
+    return [this.x, this.y, this.z, this.vx, this.vz, this.vy, this.heading, +this.airborne, +this.swimming, +this.inCave, +this.flat,
+      +this.crouch, +this.sprint, this.squash, this.turn, this.accel, this.swimY, this.rollT, this.jumpBuf, this.coyote, this.lastSpeed];
+  }
+
+  restore(s: readonly number[]) {
+    [this.x, this.y, this.z, this.vx, this.vz, this.vy, this.heading] = s;
+    this.airborne = !!s[7]; this.swimming = !!s[8]; this.inCave = !!s[9]; this.flat = !!s[10]; this.crouch = !!s[11]; this.sprint = !!s[12];
+    [this.squash, this.turn, this.accel, this.swimY, this.rollT, this.jumpBuf, this.coyote, this.lastSpeed] = s.slice(13);
+  }
   get horizontalSpeed() { return Math.hypot(this.vx, this.vz); }
 
   /** sitios a los que no se puede ir (borde del mundo, paredes de la cueva, agua honda); los objetos los resuelve slide() */
