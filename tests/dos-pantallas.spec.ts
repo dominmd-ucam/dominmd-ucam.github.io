@@ -22,11 +22,6 @@ test.describe('jugar en dos pantallas', () => {
     for (const c of [pc, context]) await c.addInitScript(() => {
       const log: string[] = ((window as unknown as { __rtc: string[] }).__rtc = []);
       const say = (m: string) => { if (log.length < 60) log.push(`${(performance.now() / 1000).toFixed(1)} ${m}`); };
-      // pausa del dibujado (los fotogramas pedidos esperan a que se reanude)
-      const raf = window.requestAnimationFrame.bind(window), wait: FrameRequestCallback[] = [];
-      let paused = false;
-      window.requestAnimationFrame = (cb) => (paused ? wait.push(cb) : raf(cb));
-      (window as unknown as { __pause: (on: boolean) => void }).__pause = (on) => { paused = on; say(on ? 'sin dibujar' : 'dibujando'); if (!on) for (const cb of wait.splice(0)) raf(cb); };
       const Real = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Real {
         constructor(c?: RTCConfiguration) {
@@ -38,9 +33,13 @@ test.describe('jugar en dos pantallas', () => {
         addIceCandidate(c?: RTCIceCandidateInit | null) { say(`recibe ${c?.candidate?.split(' ').slice(2, 8).join(' ') ?? 'fin'}`); return super.addIceCandidate(c ?? undefined); }
       };
     });
+    // en la CI, con la GPU emulada, dibujar las dos islas cuesta de 1 a 3 s por fotograma: ni la conexión cabe en sus 20 s ni el PC aguanta
+    // los silencios del móvil. Una vez cargada, cada isla sigue funcionando entera (reglas, red y posiciones) pero sin dibujar
+    const stopDrawing = (p: Page) => p.evaluate(() => { (window as unknown as { __dbg: { post: { render: () => void } } }).__dbg.post.render = () => {}; });
     const host = await pc.newPage();
     await host.goto('./?modo=3d&q=low'); // gráficos bajos: con la GPU emulada de CI las dos islas a la vez van muy justas
     await hudReady(host);
+    await stopDrawing(host);
     await host.evaluate(() => (document.getElementById('coopBtn') as HTMLButtonElement).click());
     await expect.poll(() => host.evaluate(() => document.querySelector('.coop-code b')?.textContent ?? ''), { timeout: 30_000 }).toMatch(/^[A-Z0-9]{5}$/);
     const code = await host.evaluate(() => document.querySelector('.coop-code b')!.textContent!);
@@ -55,25 +54,23 @@ test.describe('jugar en dos pantallas', () => {
     await page.click('#solo');
     await page.waitForURL(/unirse=/);
     await hudReady(page);
+    await stopDrawing(page);
 
     // el PC lo lista como jugador en su móvil; el móvil dice con quién juega
-    // en la CI, con la GPU emulada, cada fotograma tarda de 1 a 3 s y los pasos de la conexión (uno por hueco) no caben en sus 20 s:
-    // las dos islas dejan de dibujar mientras se conectan
-    const pause = (on: boolean) => Promise.all([host, page].map((p) => p.evaluate((on) => (window as unknown as { __pause: (on: boolean) => void }).__pause(on), on)));
-    await pause(true);
-    try { await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil'); } catch (e) { await diary(); throw e; }
-    await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
-    await pause(false);
-
-    // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
-    const hostPos = await host.evaluate(() => { const p = (window as unknown as { __dbg: Dbg }).__dbg.player.group.position; return { x: p.x, z: p.z }; });
     const near = async (p: Page, who: 'host' | 'guest') => p.evaluate((who) => {
       const d = (window as unknown as { __dbg: Dbg }).__dbg;
       const other = who === 'guest' ? [...d.coop.mates!.values()][0] : [...d.coop.guests!.values()][0].puppet!;
       const me = d.player.group.position;
       return other?.group.visible ? { x: other.group.position.x, z: other.group.position.z, mx: me.x, mz: me.z } : null;
     }, who);
-    await expect.poll(() => near(page, 'guest'), { timeout: 90_000 }).not.toBeNull();
+    try {
+      await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil');
+      await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
+      await expect.poll(() => near(page, 'guest'), { timeout: 30_000 }).not.toBeNull();
+    } catch (e) { await diary(); throw e; }
+
+    // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
+    const hostPos = await host.evaluate(() => { const p = (window as unknown as { __dbg: Dbg }).__dbg.player.group.position; return { x: p.x, z: p.z }; });
     const seenFromGuest = (await near(page, 'guest'))!;
     expect(Math.hypot(seenFromGuest.x - hostPos.x, seenFromGuest.z - hostPos.z)).toBeLessThan(0.6);
     expect(Math.hypot(seenFromGuest.mx - hostPos.x, seenFromGuest.mz - hostPos.z)).toBeLessThan(4);
@@ -86,11 +83,8 @@ test.describe('jugar en dos pantallas', () => {
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
     await touch('touchStart', 80, 600);
     for (let i = 1; i <= 6; i++) await touch('touchMove', 80, 600 - i * 8);
-    await page.waitForTimeout(2500);
-    await page.screenshot({ path: 'test-results/dos-pantallas-movil.png' });
     await expect.poll(async () => { const n = await near(host, 'host'); return n ? Math.hypot(n.x - before.x, n.z - before.z) : 0; }, { timeout: 60_000 }).toBeGreaterThan(2);
-    await touch('touchEnd', 80, 552); // se suelta cuando el PC ya lo ha visto: con la CI a menos de un fotograma por segundo, un tiempo fijo no vale
-    await host.screenshot({ path: 'test-results/dos-pantallas-pc.png' });
+    await touch('touchEnd', 80, 552); // se suelta cuando el PC ya lo ha visto moverse
 
     // sale de la partida: el PC lo quita y el móvil sigue jugando solo
     await page.click('.coop-chip-x');
