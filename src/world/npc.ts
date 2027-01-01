@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadGLTF } from '../assets/loader';
 import { heightAt } from './terrain';
 import type { Obstacle } from './props';
+import { ClipBlender } from './clipBlend';
 
 const URL = `${import.meta.env.BASE_URL}models/characters/misu.glb`;
 /** el modelo sale de Blender con altura 1 (scripts/blender/misu.py) */
@@ -11,9 +12,9 @@ const HEIGHT = 0.75;
 export class CatGuide {
   readonly group = new THREE.Group();
   readonly pos: THREE.Vector3;
-  private mixer: THREE.AnimationMixer | null = null;
-  private actions: Record<string, THREE.AnimationAction> = {};
-  private current = '';
+  private clips: ClipBlender | null = null;
+  /** girando hacia el jugador (a golpes: parada, los pies no resbalan girando poco a poco todo el rato) */
+  private turning = false;
   private greeted = false;
   private waveUntil = 0;
   /** lo pone el juego mientras el diálogo con Misu está abierto */
@@ -36,32 +37,27 @@ export class CatGuide {
     root.scale.setScalar(HEIGHT);
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; } });
     this.group.add(root);
-    this.mixer = new THREE.AnimationMixer(root);
-    for (const clip of gltf.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
-    this.play('Idle');
-  }
-
-  private play(name: string, fade = 0.3) {
-    const next = this.actions[name];
-    if (!next || this.current === name) return;
-    next.reset().fadeIn(fade).play();
-    this.actions[this.current]?.fadeOut(fade);
-    this.current = name;
+    const mixer = new THREE.AnimationMixer(root), actions: Record<string, THREE.AnimationAction> = {};
+    for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+    this.clips = new ClipBlender(mixer, actions);
+    this.clips.play('Idle');
   }
 
   distanceTo(p: THREE.Vector3) { return Math.hypot(p.x - this.pos.x, p.z - this.pos.z); }
 
   update(dt: number, t: number, player: THREE.Vector3) {
-    if (!this.mixer) return;
+    if (!this.clips) return;
     const d = this.distanceTo(player);
     // gira hacia el jugador cuando está cerca y vuelve a su posición de espera cuando se aleja
     const target = d < 11 ? Math.atan2(player.x - this.pos.x, player.z - this.pos.z) : Math.atan2(this.face[0] - this.pos.x, this.face[1] - this.pos.z);
     let diff = target - this.group.rotation.y;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    this.group.rotation.y += diff * Math.min(1, dt * 4);
+    if (!this.turning && Math.abs(diff) > 0.5) this.turning = true;
+    else if (this.turning && Math.abs(diff) < 0.05) this.turning = false;
+    if (this.turning) this.group.rotation.y += THREE.MathUtils.clamp(diff * Math.min(1, dt * 7), -3.5 * dt, 3.5 * dt);
     // saluda la primera vez que el jugador se acerca
     if (!this.greeted && d < 9) { this.greeted = true; this.waveUntil = t + 2.5; }
-    this.play(this.talking ? 'Talk' : t < this.waveUntil ? 'Wave' : 'Idle');
-    this.mixer.update(dt);
+    this.clips.play(this.talking ? 'Talk' : t < this.waveUntil ? 'Wave' : 'Idle', 0.3);
+    this.clips.update(dt);
   }
 }

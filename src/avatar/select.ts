@@ -103,7 +103,7 @@ export class CharacterSelect {
       const b = el('button', `cs-arrow ${cls}`);
       b.setAttribute('aria-label', label);
       b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-      b.addEventListener('click', () => this.step(dir));
+      b.addEventListener('click', (e) => { this.step(dir); if (e.detail) this.go.focus({ preventScroll: true }); }); // con ratón, Enter sigue siendo «entrar»
       return b;
     };
     PRESETS.forEach((p, i) => {
@@ -112,7 +112,7 @@ export class CharacterSelect {
       const cv = el('canvas');
       cv.width = cv.height = TS;
       b.append(cv);
-      b.addEventListener('click', () => this.select(i));
+      b.addEventListener('click', () => { this.select(i); this.go.focus({ preventScroll: true }); });
       this.items.push(b);
     });
     const custom = el('button', 'cs-custom', 'Crear el mío');
