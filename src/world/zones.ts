@@ -150,7 +150,7 @@ function caveInterior(root: THREE.Object3D, tier: string) {
   root.add(walls);
 
   // setas y cristales que brillan (con bloom en calidad media y alta)
-  const glowMush = mat('#7ff0e0', { emissive: '#3fd8c8', emissiveIntensity: 4, flatShading: false });
+  const glowMush = mat('#7ff0e0', { emissive: '#3fd8c8', emissiveIntensity: 5, flatShading: false });
   const glowCrys = mat('#c9a2ff', { emissive: '#9a6cff', emissiveIntensity: 4.5 });
   const stem = mat('#e8e0cf', { flatShading: false });
   const at = (s: number, v: number, dy = 0) => { const [x, , z] = toWorld(s, v, 0); return new THREE.Vector3(x, caveFloorY(s) + dy, z); };

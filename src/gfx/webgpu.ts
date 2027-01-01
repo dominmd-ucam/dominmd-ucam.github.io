@@ -171,7 +171,7 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
   // Solo lo que emite luz: el umbral va por el canal más alto (ver emissiveBloom en post.ts), así que se recorta antes de BloomNode
   const bright = Fn(() => {
     const c = lit.toVar(), l = max(max(c.r.mul(0.55), c.g.mul(0.9)), c.b);
-    return vec4(c.mul(clamp(float(6).div(max(l, 1e-4)), 0, 1)).mul(smoothstep(2.05, 2.95, l)), 1);
+    return vec4(c.mul(clamp(float(6).div(max(l, 1e-4)), 0, 1)).mul(smoothstep(2.4, 3.3, l)), 1);
   })();
   const glow = bloom(bright, 0.25, 0.72, 0) as N;
   glow.smoothWidth.value = 0.001;

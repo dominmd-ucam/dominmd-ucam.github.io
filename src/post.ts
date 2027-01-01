@@ -130,7 +130,7 @@ class GlowEffect extends Effect {
  * suelto muy brillante, como un destello del agua, no parpadee en todo el halo.
  */
 function emissiveBloom(): BloomEffect {
-  const b = new BloomEffect({ intensity: 0.55, luminanceThreshold: 2.05, luminanceSmoothing: 0.9, mipmapBlur: true, radius: 0.72 });
+  const b = new BloomEffect({ intensity: 0.55, luminanceThreshold: 2.4, luminanceSmoothing: 0.9, mipmapBlur: true, radius: 0.72 });
   const m = b.luminanceMaterial, from = 'float l=luminance(texel.rgb);';
   if (m.fragmentShader.includes(from)) m.fragmentShader = m.fragmentShader.replace(from, 'float l=max(max(texel.r*0.55,texel.g*0.9),texel.b);texel.rgb*=min(1.0,6.0/max(l,1e-4));');
   return b;
