@@ -3,6 +3,7 @@ import { CAVE, CHEST, DEAD_ENDS, PLOTS, caveFloorY, heightAt, type Plot } from '
 import type { Obstacle } from './props';
 import { batchStatic } from './batch';
 import { stoneGeometry, stoneMaterial } from './stone';
+import { addGlow } from '../glow';
 
 /*
  * Zonas reservadas (src/data/zones.json): el decorado fijo. Lo que se mueve (puzles de las mesetas, cofre y tablilla
@@ -149,8 +150,8 @@ function caveInterior(root: THREE.Object3D, tier: string) {
   root.add(walls);
 
   // setas y cristales que brillan (con bloom en calidad media y alta)
-  const glowMush = mat('#7ff0e0', { emissive: '#3fd8c8', emissiveIntensity: 1.6, flatShading: false });
-  const glowCrys = mat('#c9a2ff', { emissive: '#9a6cff', emissiveIntensity: 1.8 });
+  const glowMush = mat('#7ff0e0', { emissive: '#3fd8c8', emissiveIntensity: 4, flatShading: false });
+  const glowCrys = mat('#c9a2ff', { emissive: '#9a6cff', emissiveIntensity: 4.5 });
   const stem = mat('#e8e0cf', { flatShading: false });
   const at = (s: number, v: number, dy = 0) => { const [x, , z] = toWorld(s, v, 0); return new THREE.Vector3(x, caveFloorY(s) + dy, z); };
   const mush = [[4.2, -1.45], [4.6, -1.3], [6.4, 1.45], [7.9, -1.5], [9.6, 2.3], [10.2, -2.6], [12.6, 2.2], [13.1, -1.9], [11.4, 2.8]];
@@ -159,12 +160,14 @@ function caveInterior(root: THREE.Object3D, tier: string) {
     add(root, new THREE.CylinderGeometry(0.035 * k, 0.05 * k, 0.28 * k, 6), stem, p.x, p.y + 0.14 * k, p.z);
     const cap = add(root, new THREE.SphereGeometry(0.16 * k, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), glowMush, p.x, p.y + 0.27 * k, p.z);
     cap.scale.y = 0.7; cap.castShadow = false;
+    addGlow(new THREE.Vector3(p.x, p.y + 0.32 * k, p.z), '#3fd8c8', 0.05 * k, 2.2);
   }
   const crys = [[8.6, 1.7, 0.6], [11, -2.9, 1.2], [13.6, 0.4, 1.6], [12.2, 2.6, 0.5], [5.4, -1.75, 1.4]];
   for (const [s, v, y] of crys) {
     const p = at(s, v, y), k = 0.6 + hash(v, s) * 0.7;
     const m = add(root, new THREE.OctahedronGeometry(0.22 * k, 0), glowCrys, p.x, p.y, p.z);
     m.scale.y = 2.2; m.rotation.set(hash(s, 1) - 0.5, hash(s, 2) * 3, (hash(s, 3) - 0.5) * 1.2); m.castShadow = false;
+    addGlow(p, '#9a6cff', 0.1 * k, 3);
   }
   // pedestal en el centro de la sala: encima va la tablilla con la clave de los tótems (puzzles.ts)
   const ped = at(SC, 0), stone = stoneMaterial('#8f7d6e', 0.3);

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { BloomEffect, BrightnessContrastEffect, Effect, EffectAttribute, HueSaturationEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
+import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from './grade';
+import { GlowSet } from './glow';
 
 /** Multiplica el color por una exposición ajustable (el ciclo día/noche la mueve). */
 class ExposureEffect extends Effect {
@@ -28,7 +30,7 @@ class InkEffect extends Effect {
         outputColor = vec4(inputColor.rgb, 1.0);
         if (depth >= 1.0 || inputColor.a < 0.5) return;
         float w0 = -1.0 / getViewZ(depth);
-        vec2 o = texelSize;
+        vec2 o = texelSize * max(1.0, resolution.y / 900.0); // mismo grosor aparente a cualquier resolución (antes, en 2K o 4K era un hilo)
         float lx = 2.0 * w0 - invZ(uv + vec2(o.x, 0.0)) - invZ(uv - vec2(o.x, 0.0));
         float ly = 2.0 * w0 - invZ(uv + vec2(0.0, o.y)) - invZ(uv - vec2(0.0, o.y));
         float z0 = 1.0 / w0;
@@ -58,6 +60,81 @@ class AerialEffect extends Effect {
   set color(c: THREE.Color) { (this.uniforms.get('haze') as THREE.Uniform).value = c; }
 }
 
+/**
+ * Color final en una sola lectura de LUT (ver grade.ts): tone mapping ACES, saturación, tonos partidos y contraste.
+ * Con `mix` > 0 se funde con el LUT de otro ambiente (noche, tormenta).
+ */
+class GradeEffect extends Effect {
+  constructor() {
+    super('GradeEffect', /* glsl */ `
+      uniform sampler3D lutA;
+      uniform sampler3D lutB;
+      uniform float mood;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec3 v = ${LOGC.c} * log(${LOGC.a} * max(inputColor.rgb, 0.0) + ${LOGC.b}) * 0.4342944819 + ${LOGC.d}; // LogC
+        v = clamp(v, 0.0, 1.0) * ${((LUT_SIZE - 1) / LUT_SIZE).toFixed(6)} + ${(0.5 / LUT_SIZE).toFixed(6)};
+        vec3 c = texture(lutA, v).rgb;
+        if (mood > 0.0) c = mix(c, texture(lutB, v).rgb, mood);
+        outputColor = vec4(pow(c, vec3(2.2)), inputColor.a);
+      }`, { uniforms: new Map<string, THREE.Uniform>([['lutA', new THREE.Uniform(bakeGrade(DAWN_GRADE))], ['lutB', new THREE.Uniform(null)], ['mood', new THREE.Uniform(0)]]) });
+  }
+  private u(k: string) { return this.uniforms.get(k) as THREE.Uniform; }
+  private moodGrade: Grade | null = null;
+  setBase(g: Grade) { bakeGrade(g, this.u('lutA').value as THREE.Data3DTexture); }
+  setMood(g: Grade | null, k: number) {
+    if (g && g !== this.moodGrade) { this.u('lutB').value = bakeGrade(g, (this.u('lutB').value as THREE.Data3DTexture | null) ?? undefined); this.moodGrade = g; }
+    this.u('mood').value = this.moodGrade ? k : 0;
+  }
+  dispose() { this.u('lutA').value?.dispose(); this.u('lutB').value?.dispose(); super.dispose(); }
+}
+
+/** Halo volumétrico de las luces pequeñas (ver glow.ts): integral exacta de la luz en el aire, cortada en la profundidad de la escena. */
+class GlowEffect extends Effect {
+  private readonly set: GlowSet;
+  constructor(private readonly cam: THREE.PerspectiveCamera, max: number) {
+    const set = new GlowSet(max);
+    super('GlowEffect', /* glsl */ `
+      uniform vec4 gPos[${max}];
+      uniform vec3 gColor[${max}];
+      uniform vec2 gTan;
+      uniform int gCount;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+        outputColor = inputColor;
+        if (gCount == 0) return;
+        vec3 ray = vec3((uv * 2.0 - 1.0) * gTan, -1.0);
+        float len = length(ray);
+        vec3 rd = ray / len;
+        float far = -getViewZ(depth) * len;
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < ${max}; i++) {
+          if (i >= gCount) break;
+          vec3 L = gPos[i].xyz;
+          float along = dot(L, rd), h2 = dot(L, L) - along * along, r = gPos[i].w;
+          if (h2 > r * r) continue;
+          float h = sqrt(h2 + 0.01);                                   // 10 cm de fuente: sin esto el centro sería infinito
+          float a = (atan((far - along) / h) + atan(along / h)) / h;   // de la cámara a lo primero que tapa
+          float w = 1.0 - sqrt(h2) / r;
+          sum += gColor[i] * a * w * w;
+        }
+        outputColor.rgb += sum;
+      }`, { attributes: EffectAttribute.DEPTH, uniforms: new Map<string, THREE.Uniform>([['gPos', new THREE.Uniform(set.pos)], ['gColor', new THREE.Uniform(set.color)], ['gTan', new THREE.Uniform(set.tan)], ['gCount', new THREE.Uniform(0)]]) });
+    this.set = set;
+  }
+  update() { this.set.update(this.cam); (this.uniforms.get('gCount') as THREE.Uniform).value = this.set.active; }
+}
+
+/**
+ * Bloom solo de lo que emite luz. El umbral se mide en el canal más alto y no en la luminancia: un violeta o un azul puros tienen
+ * poca luminancia y nunca llegaban a brillar. Además se limita el valor (al estilo de la media de Karis) para que un píxel
+ * suelto muy brillante, como un destello del agua, no parpadee en todo el halo.
+ */
+function emissiveBloom(): BloomEffect {
+  const b = new BloomEffect({ intensity: 0.55, luminanceThreshold: 2.05, luminanceSmoothing: 0.9, mipmapBlur: true, radius: 0.72 });
+  const m = b.luminanceMaterial, from = 'float l=luminance(texel.rgb);';
+  if (m.fragmentShader.includes(from)) m.fragmentShader = m.fragmentShader.replace(from, 'float l=max(max(texel.r,texel.g),texel.b);texel.rgb*=min(1.0,6.0/max(l,1e-4));');
+  return b;
+}
+
 export interface Post {
   render(dt: number): void;
   setSize(w: number, h: number): void;
@@ -68,8 +145,12 @@ export interface Post {
   setSun(dir: THREE.Vector3): void;
   /** color del horizonte para la perspectiva aérea (se guarda la referencia) */
   setHaze?(c: THREE.Color): void;
+  /** gradación de color de la isla (se vuelve a hornear el LUT: no llamarlo cada fotograma) */
+  setGrade?(g: Grade): void;
+  /** funde hacia la gradación de otro ambiente (noche, tormenta): `k` de 0 a 1, se puede mover cada fotograma */
+  setMood?(g: Grade | null, k: number): void;
   /** efectos ajustables en vivo (solo niveles medio/alto) */
-  fx?: { bloom: BloomEffect; hue: HueSaturationEffect; contrast: BrightnessContrastEffect; vignette: VignetteEffect; ink: Effect };
+  fx?: { bloom: BloomEffect; vignette: VignetteEffect; ink: Effect };
 }
 
 /** Nivel bajo: render directo con el tone mapping nativo. Medio/alto: contornos, bloom, viñeta y SMAA. */
@@ -88,15 +169,14 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   composer.addPass(new RenderPass(scene, camera));
   const ink = new InkEffect(); // va primero: así lee el color y el alfa de la escena tal cual salen del render
   const exposure = new ExposureEffect();
-  const bloom = new BloomEffect({ intensity: 0.4, luminanceThreshold: 1.15, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
-  const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-  const hue = new HueSaturationEffect({ saturation: 0.16 }); // paleta suave tipo acuarela: menos saturada que antes (0,34)
-  const contrast = new BrightnessContrastEffect({ contrast: 0.08 });
+  const bloom = emissiveBloom();
+  const glow = new GlowEffect(camera, q.mobile ? 4 : 8);
+  const grade = new GradeEffect();
   const vignette = new VignetteEffect({ offset: 0.35, darkness: 0.28 });
   // rayos de sol entre los árboles: solo en escritorio (en móvil es otra máscara y 32 lecturas de textura por píxel)
   const rays = q.mobile ? null : new GodRaysEffect(camera, q.tier === 'high' ? 40 : 28);
   const aerial = new AerialEffect(q.ultra ? 0.5 : q.tier === 'high' ? 0.42 : 0.32);
-  composer.addPass(new EffectPass(camera, aerial, ink, ...(rays ? [rays] : []), exposure, bloom, tone, hue, contrast, vignette));
+  composer.addPass(new EffectPass(camera, aerial, ink, ...(rays ? [rays] : []), glow, exposure, bloom, grade, vignette));
   // en móvil la densidad de píxeles ya disimula los dientes de sierra: el SMAA es un pase de pantalla completa más (tres, con sus texturas de búsqueda)
   if (!q.mobile) composer.addPass(new EffectPass(camera, new SMAAEffect()));
   let enabled = true, expo = 0.5;
@@ -110,6 +190,8 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     setEnabled: (on) => { enabled = on; },
     setSun: (dir) => { if (rays) rays.sunDir = dir; },
     setHaze: (c) => { aerial.color = c; },
-    fx: { bloom, hue, contrast, vignette, ink },
+    setGrade: (g) => grade.setBase(g),
+    setMood: (g, k) => grade.setMood(g, k),
+    fx: { bloom, vignette, ink },
   };
 }

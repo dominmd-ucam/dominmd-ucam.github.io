@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CAVE, CHEST, PLATEAUS, caveFloorY, heightAt } from './terrain';
 import type { Obstacle } from './props';
 import { stoneMaterial } from './stone';
+import { addGlow, type GlowLight } from '../glow';
 import { t } from '../i18n';
 
 /*
@@ -80,7 +81,7 @@ export function tabletCanvas(): HTMLCanvasElement {
 const mat = (color: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...o });
 const glow = (color: string) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.15, roughness: 0.4 });
 
-interface Totem { group: THREE.Group; state: number; rot: number; gem: THREE.MeshStandardMaterial; faces: THREE.MeshStandardMaterial[] }
+interface Totem { glow: GlowLight; group: THREE.Group; state: number; rot: number; gem: THREE.MeshStandardMaterial; faces: THREE.MeshStandardMaterial[] }
 interface Plate { x: number; z: number; y: number; m: THREE.MeshStandardMaterial; color: number }
 
 export class Puzzles {
@@ -100,6 +101,9 @@ export class Puzzles {
   private chestLocks: THREE.MeshStandardMaterial[] = [];
   private chestGem: THREE.Mesh;
   private chestLight: THREE.PointLight;
+  /** halos en el aire (glow.ts): cristal del eco, gemas de los tótems y cofre */
+  private crystalGlow: GlowLight;
+  private chestGlow: GlowLight;
   private lidAngle = 0;
   private spots: Spot[] = [];
 
@@ -118,6 +122,7 @@ export class Puzzles {
     this.crystalM = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1.2, roughness: 0.2, transparent: true, opacity: 0.92 });
     this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), this.crystalM);
     this.crystal.scale.y = 1.6; this.crystal.position.set(E.x, ey + 1.6, E.z); root.add(this.crystal);
+    this.crystalGlow = addGlow(this.crystal.position, '#ffffff', 0, 3.5);
     this.eastBeam = this.beam(root, E.x, ey, E.z, '#ffd27a');
 
     /* ---- meseta oeste: tótems del sol ---- */
@@ -137,7 +142,7 @@ export class Puzzles {
       const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), gemM); gem.position.y = 1.5; gem.scale.y = 1.4; g.add(gem);
       root.add(g);
       obstacles.push({ x, z, r: 0.5 });
-      const tt: Totem = { group: spin, state: state.west ? TOTEM_GOAL[i] : 0, rot: 0, gem: gemM, faces: fm };
+      const tt: Totem = { glow: addGlow(new THREE.Vector3(x, y + 1.5, z), COLORS[i], 0, 2.2), group: spin, state: state.west ? TOTEM_GOAL[i] : 0, rot: 0, gem: gemM, faces: fm };
       tt.rot = -tt.state * Math.PI / 2; spin.rotation.y = tt.rot;
       this.totems.push(tt);
       const names = COLOR_NAME();
@@ -182,9 +187,10 @@ export class Puzzles {
     const top = new THREE.CylinderGeometry(0.35, 0.35, 1.1, 10, 1, false, 0, Math.PI); top.rotateZ(Math.PI / 2);
     box(top, woodL, this.chestLid, 0, 0, 0.35);
     box(new THREE.BoxGeometry(0.16, 0.18, 0.06), metal, this.chestLid, 0, -0.02, 0.72);
-    this.chestGem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: '#ffe08a', emissive: '#ffb300', emissiveIntensity: 1.4, metalness: 0.3, roughness: 0.25 }));
+    this.chestGem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: '#ffe08a', emissive: '#ffb300', emissiveIntensity: 3, metalness: 0.3, roughness: 0.25 }));
     this.chestGem.position.set(0, 0.62, 0); this.chestGem.visible = false; chest.add(this.chestGem);
     this.chestLight = new THREE.PointLight('#ffcc66', 0, 6, 1.5); this.chestLight.position.set(0, 1.1, 0); chest.add(this.chestLight);
+    this.chestGlow = addGlow(new THREE.Vector3(CHEST.x, cy + 0.5, CHEST.z), '#ffcc66', 0, 3.5);
     root.add(chest);
     if (state.chest) this.lidAngle = -1.9;
     this.chestLid.rotation.x = this.lidAngle;
@@ -258,12 +264,15 @@ export class Puzzles {
     if (this.state.east) {
       this.onPlate = on;
       this.crystalM.color.set('#ffd27a'); this.crystalM.emissive.set('#ffb340');
-      for (const pl of this.plates) pl.m.emissiveIntensity = 0.9;
+      this.crystalM.emissiveIntensity = 2.6;
+      this.crystalGlow.color.set('#ffb340'); this.crystalGlow.power = 0.06;
+      for (const pl of this.plates) pl.m.emissiveIntensity = 2;
     } else {
       const cyc = (t % 5.2) / 0.9, k = Math.floor(cyc);
       const show = k < PLATE_SEQ.length && cyc - k < 0.75;
       const c = show ? COLORS[PLATE_SEQ[k]] : '#ffffff';
-      this.crystalM.color.set(c); this.crystalM.emissive.set(c); this.crystalM.emissiveIntensity = show ? 1.6 : 0.25;
+      this.crystalM.color.set(c); this.crystalM.emissive.set(c); this.crystalM.emissiveIntensity = show ? 2.6 : 0.25;
+      this.crystalGlow.color.copy(this.crystalM.emissive); this.crystalGlow.power = show ? 0.06 : 0;
       if (on !== this.onPlate && on >= 0) {
         if (on === PLATE_SEQ[this.step]) {
           this.step++;
@@ -274,7 +283,7 @@ export class Puzzles {
       const fail = t - this.failT < 0.6;
       for (let i = 0; i < 4; i++) {
         const lit = PLATE_SEQ.slice(0, this.step).includes(i);
-        this.plates[i].m.emissiveIntensity = fail ? 0.05 + Math.abs(Math.sin(t * 30)) * 0.6 : lit ? 1.1 : i === on ? 0.5 : 0.15;
+        this.plates[i].m.emissiveIntensity = fail ? 0.05 + Math.abs(Math.sin(t * 30)) * 0.6 : lit ? 2.4 : i === on ? 0.5 : 0.15;
       }
     }
     this.crystal.rotation.y = t * 0.8;
@@ -286,7 +295,8 @@ export class Puzzles {
       let d = goal - tt.rot; d = ((d % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
       tt.rot += d * Math.min(1, dt * 8); tt.group.rotation.y = tt.rot;
       const ok = this.state.west;
-      tt.gem.emissiveIntensity = ok ? 1.4 : 0.35 + Math.sin(t * 2) * 0.1;
+      tt.glow.power = ok ? 0.08 : 0;
+      tt.gem.emissiveIntensity = ok ? 4 : 0.35 + Math.sin(t * 2) * 0.1;
       for (const f of tt.faces) f.emissiveIntensity = ok ? 0.9 : 0.25;
     }
 
@@ -297,8 +307,8 @@ export class Puzzles {
     }
 
     // cofre: las runas se encienden y la tapa se abre
-    this.chestLocks[0].emissiveIntensity = this.state.west ? 1.8 : 0;
-    this.chestLocks[1].emissiveIntensity = this.state.east ? 1.8 : 0;
+    this.chestLocks[0].emissiveIntensity = this.state.west ? 4.5 : 0;
+    this.chestLocks[1].emissiveIntensity = this.state.east ? 4.5 : 0;
     const goal = this.state.chest ? -1.9 : 0;
     this.lidAngle += (goal - this.lidAngle) * Math.min(1, dt * 2.2);
     this.chestLid.rotation.x = this.lidAngle;
@@ -307,6 +317,7 @@ export class Puzzles {
       this.chestGem.position.y = 0.75 + Math.min(1, -this.lidAngle / 1.9) * 0.35 + Math.sin(t * 2) * 0.05;
       this.chestGem.rotation.y = t * 1.5;
       this.chestLight.intensity = 3 + Math.sin(t * 3) * 0.6;
+      this.chestGlow.power = this.chestLight.intensity * 0.06;
     }
   }
 
