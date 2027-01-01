@@ -6,16 +6,31 @@
 
 /** Mensajes del mando al PC. `j` y `k` son contadores: el PC salta o se agacha cuando cambian (no se pierden pulsaciones). */
 export type PadMsg =
-  | { t: 'hola'; name: string; color: string }
+  | { t: 'hola'; name: string; color: string; /** juega en su propia pantalla (no es un mando) */ solo?: boolean; look?: unknown }
   | { t: 'in'; x: number; y: number; s: boolean; j: number; k: number }
-  | { t: 'look' }
+  | { t: 'look'; /** su avatar (solo quien juega en su pantalla; el mando pide otro al azar) */ cfg?: unknown }
+  /** quien juega en su pantalla manda cómo está su personaje unas 15 veces por segundo */
+  | { t: 'yo'; s: Snap }
   | { t: 'adios' };
 /** Mensajes del PC al mando. */
 export type HostMsg =
-  | { t: 'dentro'; n: number; color: string }
+  | { t: 'dentro'; n: number; color: string; /** dónde aparecer (junto al anfitrión) si juega en su pantalla */ at?: [number, number] }
   | { t: 'lleno' }
   | { t: 'fuera' }
-  | { t: 'estado'; crouch: boolean; swim: boolean };
+  | { t: 'estado'; crouch: boolean; swim: boolean }
+  /** quién hay en la partida (al entrar alguien, salir o cambiar de aspecto) */
+  | { t: 'gente'; list: Mate[] }
+  /** dónde está cada uno (unas 15 veces por segundo; no incluye al que lo recibe) */
+  | { t: 'mundo'; p: [id: string, ...s: Snap][] };
+
+/**
+ * Estado de un jugador para dibujarlo en otra pantalla: hora del que lo manda (ms), posición, giro, velocidad (m/s)
+ * y banderas (1 nada, 2 en el aire, 4 agachado, 8 esprinta).
+ */
+export type Snap = [t: number, x: number, y: number, z: number, r: number, v: number, f: number];
+export const FLAG = { swim: 1, air: 2, crouch: 4, sprint: 8 } as const;
+/** Un jugador de la partida, como lo ven los demás. `cfg` es su avatar (AvatarConfig, se valida al recibirlo). */
+export interface Mate { id: string; name: string; color: string; cfg?: unknown }
 
 export interface Link<In, Out> {
   send(m: Out): void;

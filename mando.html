@@ -11,10 +11,13 @@
   <main id="pad">
     <section id="join">
       <h1>Mando de la <span>isla</span></h1>
-      <p>Tu personaje aparecerá en la pantalla del PC.</p>
+      <p>Elige nombre, color y cómo quieres jugar.</p>
       <label>Tu nombre <input id="name" maxlength="16" autocomplete="nickname" placeholder="Invitado"></label>
       <div id="colors" role="radiogroup" aria-label="Color"></div>
-      <button id="go">Entrar a jugar</button>
+      <div id="modes">
+        <button id="go" class="mode"><b>Usar de mando</b><small>Juegas en la pantalla del anfitrión</small></button>
+        <button id="solo" class="mode alt"><b>Jugar en mi móvil</b><small>Misma isla, con tu cámara y tus controles</small></button>
+      </div>
       <p id="msg" role="status"></p>
     </section>
     <section id="ctrl" hidden>

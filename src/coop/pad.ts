@@ -1,13 +1,15 @@
 import './pad.css';
 import { joinRoom, cleanCode, hasRelay, JoinError, type JoinFail, type Link, type HostMsg, type PadMsg } from './link';
 import { GUEST_COLORS } from './colors';
+import { gameSupport } from '../mode';
 
 /** Mando táctil: joystick y botones que viajan al PC 10 veces por segundo (y al instante cuando cambian). */
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 const code = cleanCode(params.get('sala') ?? '');
 const kind = params.get('enlace') === 'local' ? 'local' : 'peer';
-const msg = $('msg'), go = $<HTMLButtonElement>('go'), nameIn = $<HTMLInputElement>('name');
+const msg = $('msg'), go = $<HTMLButtonElement>('go'), solo = $<HTMLButtonElement>('solo'), nameIn = $<HTMLInputElement>('name');
+const goLabel = go.innerHTML;
 
 let color = GUEST_COLORS[Math.floor(Math.random() * GUEST_COLORS.length)];
 try { nameIn.value = localStorage.getItem('pad-name') ?? ''; color = localStorage.getItem('pad-color') ?? color; } catch { /* ignorar */ }
@@ -19,7 +21,9 @@ for (const c of GUEST_COLORS) {
   b.addEventListener('click', () => { color = c; colors.querySelectorAll('button').forEach((o) => o.setAttribute('aria-checked', String(o === b))); });
   colors.append(b);
 }
-if (!code) { msg.textContent = 'Falta el código de sala: escanea el QR que sale en el PC.'; go.disabled = true; }
+if (!code) { msg.textContent = 'Falta el código de sala: escanea el QR que sale en el PC.'; go.disabled = solo.disabled = true; }
+const support = gameSupport();
+if (!support.ok) { solo.disabled = true; solo.querySelector('small')!.textContent = support.reason ?? 'Este móvil no puede mover la isla 3D'; }
 
 let link: Link<HostMsg, PadMsg> | null = null;
 const st = { x: 0, y: 0, s: false, j: 0, k: 0 };
@@ -47,10 +51,10 @@ async function connect() {
     catch (e) {
       const why: JoinFail = e instanceof JoinError ? e.why : 'broker';
       if (i < tries && !wantOut) { await sleep(why === 'missing' ? 3000 : 1500); continue; }
-      msg.textContent = ADVICE[why]; go.textContent = 'Reintentar'; go.disabled = false; return;
+      msg.textContent = ADVICE[why]; go.innerHTML = '<b>Reintentar</b><small>Usar de mando</small>'; go.disabled = false; return;
     }
   }
-  go.textContent = 'Entrar a jugar';
+  go.innerHTML = goLabel;
   link.onMessage = (m) => {
     if (m.t === 'dentro') {
       $('join').hidden = true; $('ctrl').hidden = false;
@@ -69,8 +73,20 @@ async function connect() {
   timer = window.setInterval(send, 100);
 }
 
+const remember = () => { try { localStorage.setItem('pad-name', nameIn.value.trim()); localStorage.setItem('pad-color', color); } catch { /* ignorar */ } };
+/* jugar en el propio móvil: se abre la isla completa, que entra en la sala como jugador con su pantalla (src/coop/guest.ts) */
+solo.addEventListener('click', () => {
+  remember();
+  const u = new URL('./', location.href);
+  u.searchParams.set('modo', '3d');
+  u.searchParams.set('unirse', code);
+  if (kind === 'local') u.searchParams.set('enlace', 'local');
+  const forced = params.get('q'); // nivel de gráficos forzado (pruebas): pasa a la isla
+  if (forced) u.searchParams.set('q', forced);
+  location.href = u.href;
+});
 go.addEventListener('click', () => {
-  try { localStorage.setItem('pad-name', nameIn.value.trim()); localStorage.setItem('pad-color', color); } catch { /* ignorar */ }
+  remember();
   wantOut = false;
   void document.documentElement.requestFullscreen?.().catch(() => {});
   void (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => {});
