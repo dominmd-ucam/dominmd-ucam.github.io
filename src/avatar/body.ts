@@ -208,8 +208,9 @@ export class BodyRig {
    * su sitio. `inv0`: inversas de enlace del archivo, en el orden de este esqueleto y detrás los huesos de más, hijos de la cadera; `ankle` y
    * `tall`: altura (m) del tobillo y de la coronilla en el diseño; `height`: altura final. Devuelve la geometría, las inversas y el sitio de los huesos de más.
    */
-  hero(src: THREE.BufferGeometry, inv0: THREE.Matrix4[], b: BodyShape, { ankle, tall, height }: { ankle: number; tall: number; height: number }) {
-    const root = this.at('Hips'), name = (i: number) => this.bones[i]?.name.replace(P, '') ?? 'Hips', up = (i: number) => this.parent[i] ?? root;
+  hero(src: THREE.BufferGeometry, inv0: THREE.Matrix4[], b: BodyShape, { ankle, tall, height }: { ankle: number; tall: number; height: number }, hang: number[]) {
+    // `hang`: padre de cada hueso de más (los que van detrás de los del avatar); se estira como el hueso del que cuelga
+    const nb = this.bones.length, root = this.at('Hips'), up = (i: number) => this.parent[i] ?? hang[i - nb], base = (i: number): number => i < nb ? i : base(hang[i - nb]), name = (i: number) => this.bones[base(i)].name.replace(P, '');
     const one = { ...BODY_DEFAULT }, K = inv0.map((_, i) => this.stretch(name(i), b, new THREE.Vector3()).divide(this.stretch(name(i), one, new THREE.Vector3())));
     this.bones.forEach((x, i) => { if (/_end$/i.test(x.name) && this.parent[i] >= 0) K[i].copy(K[this.parent[i]]); });
     const bind0 = inv0.map((m) => m.clone().invert()), v = new THREE.Vector3();
