@@ -10,11 +10,12 @@ import { ENV_SKY } from '../world/dawn';
 import { installIslandMaterials, noise2 } from './tsl';
 import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from '../grade';
 import { GlowSet } from '../glow';
+import { MIST_BASE } from '../world/dawn';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- ver tsl.ts: la aritmética de nodos va sin tipar */
 type N = any;
 const {
-  Fn, If, Loop, pass, rtt, step, uniform, uv, vec2, vec3, vec4, float, mix, max, clamp, pow, length, dot, atan, fract, smoothstep, select, distance,
+  Fn, If, Loop, pass, rtt, step, uniform, uv, vec2, vec3, vec4, float, mix, max, clamp, pow, length, dot, atan, fract, smoothstep, select, exp, min, distance,
   screenCoordinate, perspectiveDepthToViewZ, renderOutput, texture3D, uniformArray, log, sqrt,
 } = TSL as any;
 
@@ -164,7 +165,23 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     });
     return sum;
   })();
-  const lit = (q.mobile ? inked : inked.add(rays)).add(halo);
+  // niebla baja (AirEffect de post.ts) con la integral exacta de Quilez, la misma que usa el móvil en WebGL
+  const uView = uniform(new THREE.Matrix3()), uCam = uniform(new THREE.Vector3()), uSun = uniform(new THREE.Vector3(0, 1, 0));
+  const uMist = uniform(new THREE.Color('#ffd9b8')), uMistK = uniform(0), T0 = 9, B = 0.38;
+  const aired = Fn(() => {
+    const ndc = uv().mul(2).sub(1), d = depth.sample(uv()).r;
+    const ray = vec3(ndc.x.mul(uTan.x), ndc.y.negate().mul(uTan.y), -1), len = length(ray);
+    const rd = uView.mul(ray.div(len)).toVar();
+    const z = select(d.greaterThanEqual(1), float(1e5), perspectiveDepthToViewZ(d, uNear, uFar).negate().mul(len));
+    const sea = select(rd.y.lessThan(-1e-5), uCam.y.div(max(rd.y.negate(), 1e-5)), float(1e5)); // el agua no escribe profundidad
+    const t = max(min(min(z, sea), 110).sub(T0), 0);
+    const k = select(rd.y.abs().lessThan(1e-4), float(1e-4), rd.y).mul(B);
+    const od = exp(uCam.y.add(rd.y.mul(T0)).mul(-B)).mul(float(1).sub(exp(k.mul(t).negate()))).div(k);
+    const sky = d.greaterThanEqual(1).and(rd.y.greaterThanEqual(0));
+    const a = select(sky, float(0), float(1).sub(exp(od.mul(uMistK).mul(-0.022))).mul(min(uMistK.mul(0.3), 0.6)));
+    return mix(inked, uMist.mul(pow(max(dot(rd, uSun), 0), 8).mul(0.8).add(1)), a);
+  })();
+  const lit = (q.mobile ? aired : aired.add(rays)).add(halo);
   const exposed = lit.mul(uExposure);
   // como en postprocessing: el bloom mide el umbral sobre la escena sin exposición y se suma al color ya expuesto.
   // La intensidad de BloomNode no equivale a la de postprocessing: 0,18 da el mismo halo que 0,4 allí (comparado en capturas)
@@ -204,6 +221,10 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     render: (dt) => {
       if (enabled) {
         uVisible.value = sunOnScreen(); uTime.value += dt;
+        const fog = scene.fog as THREE.FogExp2 | null;
+        uMistK.value = fog ? fog.density / MIST_BASE : 0;
+        if (fog) uMist.value.copy(fog.color);
+        uView.value.setFromMatrix4(camera.matrixWorld); uCam.value.copy(camera.position); if (sunDir) uSun.value.copy(sunDir);
         halos.update(camera); uCount.value = halos.active;
         mask.autoUpdate = !q.mobile && uVisible.value > 0; // sin sol en pantalla no hace falta la máscara
         renderer.toneMapping = THREE.NoToneMapping; pipeline.render();

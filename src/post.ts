@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, VignetteEffect } from 'postprocessing';
+import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, type Pass, RenderPass, SMAAEffect, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
 import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from './grade';
 import { GlowSet } from './glow';
 import { StormEffect } from './storm/post';
 import type { SkyUniforms } from './storm/clouds';
+import { MIST_BASE } from './world/dawn';
 
 /** Multiplica el color por una exposición ajustable (el ciclo día/noche la mueve). */
 class ExposureEffect extends Effect {
@@ -43,23 +44,81 @@ class InkEffect extends Effect {
 }
 
 /**
- * Perspectiva aérea (BotW): lo lejano se funde con el azul del horizonte según la profundidad, antes de los contornos.
- * Más suave que la niebla y solo en la lejanía: las montañas y los bosques del fondo se ven azulados, como en Hyrule.
+ * Aire de la isla en un solo efecto, antes de los contornos:
+ *  - Perspectiva aérea (BotW): lo lejano se funde con el azul del horizonte según la profundidad.
+ *  - Niebla volumétrica baja: densidad que cae con la altura, d(y) = a·e^(−b·y). La luz que atraviesa se integra a lo largo del rayo,
+ *    así que llena las hondonadas y la orilla y deja limpias las copas y las mesetas. En escritorio el rayo se recorre a pasos con ruido
+ *    que se mueve (jirones); en móvil se usa la integral exacta (Quilez, «Better fog»), que cuesta una sola cuenta.
+ *    Mirando hacia el sol toma su color. Sigue a `scene.fog`: si el tiempo la espesa o la tiñe, esta niebla va detrás.
  */
-class AerialEffect extends Effect {
-  constructor(strength: number) {
-    super('AerialEffect', /* glsl */ `
+class AirEffect extends Effect {
+  sunDir = new THREE.Vector3(0, 1, 0);
+  fog: THREE.FogExp2 | null = null;
+  constructor(private readonly cam: THREE.PerspectiveCamera, strength: number, steps: number) {
+    super('AirEffect', /* glsl */ `
       uniform vec3 haze;
       uniform float strength;
+      uniform vec3 mist;
+      uniform float mistK;
+      uniform vec2 aTan;
+      uniform mat3 aView; // de la cámara al mundo
+      uniform vec3 aCam;
+      uniform vec3 aSun;
+      uniform float aTime;
+      float airHash(vec2 p) { p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 19.19); return fract(p.x * p.y); }
+      float airNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(airHash(i), airHash(i + vec2(1.0, 0.0)), f.x), mix(airHash(i + vec2(0.0, 1.0)), airHash(i + 1.0), f.x), f.y);
+      }
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         outputColor = inputColor;
-        if (depth >= 1.0) return;
         float z = -getViewZ(depth);
-        float k = smoothstep(35.0, 260.0, z) * strength;
-        outputColor.rgb = mix(inputColor.rgb, haze, k);
-      }`, { attributes: EffectAttribute.DEPTH, uniforms: new Map<string, THREE.Uniform>([['haze', new THREE.Uniform(new THREE.Color('#9fc7e6'))], ['strength', new THREE.Uniform(strength)]]) });
+        if (depth < 1.0) outputColor.rgb = mix(inputColor.rgb, haze, smoothstep(35.0, 260.0, z) * strength);
+        if (mistK <= 0.0) return;
+        vec3 ray = vec3((uv * 2.0 - 1.0) * aTan, -1.0);
+        float len = length(ray), t = depth < 1.0 ? z * len : 1e5;
+        const float T0 = 9.0, B = 0.38;                       // empieza a 9 m: el personaje y la cueva quedan limpios
+        vec3 rd = aView * (ray / len);
+        if (depth >= 1.0 && rd.y >= 0.0) return;              // cielo
+        if (rd.y < 0.0) t = min(t, aCam.y / -rd.y);           // el agua no escribe profundidad: el rayo acaba en la superficie, no en el fondo
+        t = min(t, 110.0);
+        if (t <= T0) return;
+        float od = 0.0;
+        #if ${steps} > 0
+          float ds = (t - T0) / ${Math.max(1, steps).toFixed(1)}, s = T0 + ds * airHash(gl_FragCoord.xy);
+          for (int i = 0; i < ${steps}; i++) {
+            vec3 p = aCam + rd * s;
+            float n = airNoise(p.xz * 0.09 + vec2(aTime * 0.12, aTime * 0.05)) * 0.7 + airNoise(p.xz * 0.27 - aTime * 0.08) * 0.3;
+            od += exp(-B * max(p.y, 0.0)) * smoothstep(0.25, 0.75, n) * 2.0 * ds;
+            s += ds;
+          }
+        #else
+          float k = B * rd.y, y0 = aCam.y + rd.y * T0;
+          float span = abs(k) > 1e-4 ? (1.0 - exp(-k * (t - T0))) / k : t - T0;
+          od = exp(-B * y0) * span;
+        #endif
+        float a = (1.0 - exp(-0.022 * mistK * od)) * min(0.3 * mistK, 0.6);
+        float sun = pow(max(dot(rd, aSun), 0.0), 8.0);
+        outputColor.rgb = mix(outputColor.rgb, mist * (1.0 + 0.8 * sun), a);
+      }`, { attributes: EffectAttribute.DEPTH, uniforms: new Map<string, THREE.Uniform>([
+        ['haze', new THREE.Uniform(new THREE.Color('#9fc7e6'))], ['strength', new THREE.Uniform(strength)],
+        ['mist', new THREE.Uniform(new THREE.Color('#ffd9b8'))], ['mistK', new THREE.Uniform(0)],
+        ['aTan', new THREE.Uniform(new THREE.Vector2())], ['aView', new THREE.Uniform(new THREE.Matrix3())], ['aCam', new THREE.Uniform(new THREE.Vector3())],
+        ['aSun', new THREE.Uniform(new THREE.Vector3(0, 1, 0))], ['aTime', new THREE.Uniform(0)],
+      ]) });
   }
-  set color(c: THREE.Color) { (this.uniforms.get('haze') as THREE.Uniform).value = c; }
+  private u(k: string) { return this.uniforms.get(k) as THREE.Uniform; }
+  set color(c: THREE.Color) { this.u('haze').value = c; }
+  update(_r: THREE.WebGLRenderer, _i: THREE.WebGLRenderTarget, dt = 0) {
+    const p = this.cam.projectionMatrix.elements;
+    this.u('aTan').value.set(1 / p[0], 1 / p[5]);
+    this.u('aView').value.setFromMatrix4(this.cam.matrixWorld);
+    this.u('aCam').value.copy(this.cam.position);
+    this.u('aSun').value.copy(this.sunDir);
+    this.u('aTime').value += dt;
+    this.u('mistK').value = this.fog ? this.fog.density / MIST_BASE : 0;
+    if (this.fog) this.u('mist').value.copy(this.fog.color);
+  }
 }
 
 /**
@@ -127,8 +186,8 @@ class GlowEffect extends Effect {
 
 /**
  * Bloom solo de lo que emite luz. El umbral se mide en el canal más alto y no en la luminancia: un violeta o un azul puros tienen
- * poca luminancia y nunca llegaban a brillar. El rojo y el verde pesan menos porque el sol es anaranjado: la madera clara al sol
- * pasa de 3 en rojo sin emitir nada. Además se limita el valor (al estilo de la media de Karis) para que un píxel
+ * poca luminancia y nunca llegaban a brillar. El rojo y el verde pesan menos porque el sol es anaranjado: la madera clara o una
+ * concha al sol pasan de 3 en rojo sin emitir nada. Además se limita el valor (al estilo de la media de Karis) para que un píxel
  * suelto muy brillante, como un destello del agua, no parpadee en todo el halo.
  */
 function emissiveBloom(): BloomEffect {
@@ -158,6 +217,8 @@ export interface Post {
   setStorm?(k: number, lensRain: number, flash: number): void;
   stormActive?(): boolean;
   storm?: StormEffect | null;
+  /** oclusión ambiental (solo escritorio con WebGL): se apaga sola si la gráfica va justa */
+  setAO?(on: boolean): void;
   /** efectos ajustables en vivo (solo niveles medio/alto) */
   fx?: { bloom: BloomEffect; vignette: VignetteEffect; ink: Effect };
 }
@@ -184,10 +245,25 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   const vignette = new VignetteEffect({ offset: 0.35, darkness: 0.28 });
   // rayos de sol entre los árboles: solo en escritorio (en móvil es otra máscara y 32 lecturas de textura por píxel)
   const rays = q.mobile ? null : new GodRaysEffect(camera, q.tier === 'high' ? 40 : 28);
-  const aerial = new AerialEffect(q.ultra ? 0.5 : q.tier === 'high' ? 0.42 : 0.32);
+  const aerial = new AirEffect(camera, q.ultra ? 0.5 : q.tier === 'high' ? 0.42 : 0.32, q.mobile ? 0 : q.tier === 'high' ? 10 : 7);
+  aerial.fog = scene.fog as THREE.FogExp2 | null;
   composer.addPass(new EffectPass(camera, aerial, ink, ...(rays ? [rays] : []), glow, exposure, bloom, grade, vignette));
   // en móvil la densidad de píxeles ya disimula los dientes de sierra: el SMAA es un pase de pantalla completa más (tres, con sus texturas de búsqueda)
   if (!q.mobile) composer.addPass(new EffectPass(camera, new SMAAEffect()));
+  // Oclusión ambiental (N8AO, CC0), solo en escritorio y a media resolución: oscurece los rincones y el pie de las cosas.
+  // Con un tono azulado en vez de negro, como las sombras de la isla. Conserva el alfa, así que la máscara de contornos sigue valiendo.
+  // Se descarga aparte y entra cuando llega: no retrasa la carga.
+  let aoPass: Pass | null = null, aoOn = true;
+  if (!q.mobile) {
+    void import('n8ao').then(({ N8AOPostPass }) => {
+      const ao = new N8AOPostPass(scene, camera);
+      Object.assign(ao.configuration, { halfRes: true, aoRadius: 1.1, distanceFalloff: 0.6, intensity: 2.2, aoSamples: q.tier === 'high' ? 16 : 10, denoiseSamples: 6, denoiseRadius: 8, gammaCorrection: false, transparencyAware: false });
+      ao.configuration.color.set('#1b2440');
+      ao.autoDetectTransparency = false; // con transparencias dibujaría la escena otra vez
+      ao.enabled = aoOn; aoPass = ao;
+      composer.addPass(ao, 1);
+    }).catch((e) => console.warn('oclusión ambiental no disponible:', e));
+  }
   let enabled = true, expo = 0.5;
   let storm: StormEffect | null = null, stormPass: EffectPass | null = null;
   return {
@@ -208,6 +284,7 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     },
     setStorm: (k, lensRain, flash) => { if (!storm || !stormPass) return; stormPass.enabled = k > 0; storm.set(k, lensRain, flash); },
     stormActive: () => enabled && !!stormPass?.enabled,
+    setAO: (on) => { aoOn = on; if (aoPass) aoPass.enabled = on; },
     render: (dt) => {
       if (enabled) { renderer.toneMapping = THREE.NoToneMapping; composer.render(dt); }
       else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = expo * 1.1; renderer.render(scene, camera); }
@@ -215,7 +292,7 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     setSize: (w, h) => composer.setSize(w, h, false),
     setExposure: (v) => { expo = v; exposure.exposure = v; },
     setEnabled: (on) => { enabled = on; },
-    setSun: (dir) => { if (rays) rays.sunDir = dir; },
+    setSun: (dir) => { if (rays) rays.sunDir = dir; aerial.sunDir = dir; },
     setHaze: (c) => { aerial.color = c; },
     setGrade: (g) => grade.setBase(g),
     setMood: (g, k) => grade.setMood(g, k),

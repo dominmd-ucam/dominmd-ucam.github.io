@@ -18,7 +18,7 @@ import { buildDiorama } from './world/diorama';
 import { buildNature } from './world/nature';
 import { buildVillage } from './world/village';
 import { batchStatic } from './world/batch';
-import { Dawn } from './world/dawn';
+import { MIST_BASE, Dawn } from './world/dawn';
 import { CatGuide } from './world/npc';
 import { Ambience } from './audio';
 import { Player } from './player';
@@ -77,7 +77,7 @@ dawn.shadowHalf = SH;
 sc.left = -SH; sc.right = SH; sc.top = SH; sc.bottom = -SH; sc.near = 1; sc.far = 150;
 dawn.sun.shadow.bias = -0.0004; dawn.sun.shadow.normalBias = 0.04;
 gfx.initShadows(dawn.sun); // la sombra se recalcula a ritmo propio (ver el bucle)
-scene.fog = new THREE.FogExp2(dawn.fogColor, 0.0045);
+scene.fog = new THREE.FogExp2(dawn.fogColor, MIST_BASE);
 
 /* mundo: lo estático se fusiona al final para reducir llamadas de dibujo */
 const staticWorld = new THREE.Group();
@@ -341,7 +341,7 @@ let camDistChanged = true;
 let camAspectDist = 1;
 /** segundos con un velo con desenfoque encima sin cambios en pantalla (ver el bucle) */
 let stillT = 0;
-const adaptive = new AdaptiveRes(q.dpr, 0.55, (dpr) => { renderer.setPixelRatio(dpr); resize(); });
+const adaptive = new AdaptiveRes(q.dpr, 0.55, (dpr) => { renderer.setPixelRatio(dpr); post.setAO?.(dpr >= 0.8); resize(); }); // si la gráfica va justa, lo primero que se apaga es la oclusión
 const onlineEl = document.getElementById('online') as HTMLElement;
 function setPresence(on: boolean) {
   if (!presence) return;
