@@ -14,7 +14,7 @@ test.describe('jugar en dos pantallas', () => {
   test('el invitado elige jugar en su móvil y los dos se ven moverse', async ({ browser, page, context }) => {
     test.setTimeout(500_000);
     const broker = fakeBroker();
-    const pc = await browser.newContext({ ...devices['Desktop Chrome'] });
+    const pc = await browser.newContext({ ...devices['Desktop Chrome'], viewport: { width: 640, height: 360 } }); // ventana pequeña: con la GPU emulada de CI, dibujar dos islas a la vez ahogaba la conexión (fallaba una de cada dos)
     await broker.attach(pc);
     await broker.attach(context);
     for (const p of [pc, context]) await p.addInitScript(() => { try { localStorage.setItem('portfolio-avatar-v1', 'null'); } catch { /* */ } });
