@@ -187,7 +187,7 @@ export function buildLandmarks(scene: THREE.Object3D): Landmarks {
     const lamp = new THREE.PointLight('#ffa64a', 0, 14, 2); lamp.position.set(-13.2, 2.2, -2.2); scene.add(lamp);
     ticks.push((t, night) => {
       const on = THREE.MathUtils.smoothstep(night, 0.1, 0.6);
-      flameM.color.copy(FLAME).multiplyScalar(2.2 + on * 2); // el color base está precalculado: color.set(string) analiza el texto en cada llamada
+      flameM.color.copy(FLAME).multiplyScalar(5); // el color base está precalculado: color.set(string) analiza el texto en cada llamada
       for (const f of flames) { const k = 1 + Math.sin(t * 10 + f.position.x * 7) * 0.12; f.scale.set(1 / k, k, 1 / k); }
       for (const g of halos) g.power = (0.02 + on * 0.25) * (1 + Math.sin(t * 10 + g.pos.x * 7) * 0.12);
       lamp.intensity = on * 5 * (0.9 + Math.sin(t * 9) * 0.1);

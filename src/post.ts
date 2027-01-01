@@ -125,13 +125,14 @@ class GlowEffect extends Effect {
 
 /**
  * Bloom solo de lo que emite luz. El umbral se mide en el canal más alto y no en la luminancia: un violeta o un azul puros tienen
- * poca luminancia y nunca llegaban a brillar. Además se limita el valor (al estilo de la media de Karis) para que un píxel
+ * poca luminancia y nunca llegaban a brillar. El rojo y el verde pesan menos porque el sol es anaranjado: la madera clara al sol
+ * pasa de 3 en rojo sin emitir nada. Además se limita el valor (al estilo de la media de Karis) para que un píxel
  * suelto muy brillante, como un destello del agua, no parpadee en todo el halo.
  */
 function emissiveBloom(): BloomEffect {
   const b = new BloomEffect({ intensity: 0.55, luminanceThreshold: 2.05, luminanceSmoothing: 0.9, mipmapBlur: true, radius: 0.72 });
   const m = b.luminanceMaterial, from = 'float l=luminance(texel.rgb);';
-  if (m.fragmentShader.includes(from)) m.fragmentShader = m.fragmentShader.replace(from, 'float l=max(max(texel.r,texel.g),texel.b);texel.rgb*=min(1.0,6.0/max(l,1e-4));');
+  if (m.fragmentShader.includes(from)) m.fragmentShader = m.fragmentShader.replace(from, 'float l=max(max(texel.r*0.55,texel.g*0.9),texel.b);texel.rgb*=min(1.0,6.0/max(l,1e-4));');
   return b;
 }
 
