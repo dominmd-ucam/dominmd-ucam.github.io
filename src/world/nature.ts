@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { tagTsl } from '../gfx/tag';
 import { afterReveal, loadGLTF } from '../assets/loader';
 import type { Tier } from '../quality';
-import { BIOMES, CAVE, CLEARINGS, ISLAND_R, RESERVED, STONE_PATHS, biomeWeights, caveLocal, heightAt, islandRadius, pathDist, polar, type Biome } from './terrain';
+import { BIOMES, CAVE, CLEARINGS, ISLAND_R, PLATEAUS, RESERVED, STONE_PATHS, biomeWeights, caveLocal, heightAt, islandRadius, pathDist, polar, type Biome } from './terrain';
 import type { Obstacle } from './props';
 
 /*
@@ -132,7 +132,9 @@ function plan(obstacles: Obstacle[], tier: Tier, density: number) {
     const kit = f.trees[Math.floor(rand() * f.trees.length)];
     const s = lerp(f.treeScale[0], f.treeScale[1], rand());
     const t: Spot = { kit, x, y: h - 0.15, z, rot: rand() * Math.PI * 2, s };
-    trees.push(t); spots.push(t);
+    // la meseta de las losas y su rampa, sin copas que tapen la cámara; ocupa igualmente su hueco para no cambiar el resto del bosque
+    const g = PLATEAUS[2], k = THREE.MathUtils.clamp(-(x * g.x + z * g.z) / Math.hypot(g.x, g.z) + Math.hypot(g.x, g.z), 0, 14) / Math.hypot(g.x, g.z);
+    if (Math.hypot(x - g.x * (1 - k), z - g.z * (1 - k)) > 8.5) { trees.push(t); spots.push(t); }
     const tk = gk(Math.floor(x / G), Math.floor(z / G)); (tgrid.get(tk) ?? tgrid.set(tk, []).get(tk)!).push(t);
   }
   for (const t of trees) pushObs({ x: t.x, z: t.z, r: (SOLID[t.kit] ?? 0.5) * t.s });
