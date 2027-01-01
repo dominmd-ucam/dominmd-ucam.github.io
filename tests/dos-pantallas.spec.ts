@@ -66,6 +66,18 @@ test.describe('jugar en dos pantallas', () => {
     await expect.poll(async () => { const n = await near(host, 'host'); return n ? Math.hypot(n.x - before.x, n.z - before.z) : 0; }, { timeout: 10_000 }).toBeGreaterThan(2);
     await host.screenshot({ path: 'test-results/dos-pantallas-pc.png' });
 
+    // el invitado coge la caja de la meseta y el PC lo ve con ella en brazos
+    await page.evaluate(() => {
+      type D = { player: { place(x: number, z: number): void; sim: { heading: number } }; runes: { world: { props: { code: number; x: number; z: number }[] } }; carrier: { action(): { run(): void } | null } };
+      const d = (window as unknown as { __dbg: D }).__dbg, crate = d.runes.world.props.find((o) => o.code === 1)!, k = 1 - 0.9 / Math.hypot(crate.x, crate.z);
+      d.player.place(crate.x * k, crate.z * k); d.player.sim.heading = Math.atan2(crate.x, crate.z);
+      d.carrier.action()!.run();
+    });
+    await expect.poll(() => host.evaluate(() => {
+      const g = [...(window as unknown as { __dbg: { coop: { guests: Map<unknown, { puppet?: { held: { code: number } } }> } } }).__dbg.coop.guests.values()][0];
+      return g.puppet?.held.code;
+    }), { timeout: 60_000 }).toBe(1);
+
     // sale de la partida: el PC lo quita y el móvil sigue jugando solo
     await page.click('.coop-chip-x');
     await expect.poll(() => host.evaluate(() => document.querySelectorAll('.coop-list li').length), { timeout: 15_000 }).toBe(0);

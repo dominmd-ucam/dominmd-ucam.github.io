@@ -42,6 +42,19 @@ test.describe('mando por QR', () => {
     await page.click('#go');
     await expect(page.locator('#ctrl')).toBeVisible({ timeout: 60_000 });
     await expect.poll(() => host.evaluate(() => document.querySelectorAll('.coop-list li').length), { timeout: 30_000 }).toBe(1);
+
+    // 3) junto a la caja de la meseta, el botón del mando dice qué hace; al pulsarlo la coge
+    await expect(page.locator('#act')).toBeDisabled();
+    await host.evaluate(() => {
+      type G = { player: { place(x: number, z: number): void; sim: { heading: number } } };
+      const d = (window as unknown as { __dbg: { coop: { guests: Map<unknown, G> }; runes: { world: { props: { code: number; x: number; z: number }[] } } } }).__dbg;
+      const p = [...d.coop.guests.values()][0].player, crate = d.runes.world.props.find((o) => o.code === 1)!, k = 1 - 0.9 / Math.hypot(crate.x, crate.z);
+      p.place(crate.x * k, crate.z * k); p.sim.heading = Math.atan2(crate.x, crate.z);
+    });
+    await expect(page.locator('#act')).toHaveText('Coger la caja', { timeout: 30_000 });
+    await page.screenshot({ path: 'test-results/mando-coger.png' });
+    await page.locator('#act').tap();
+    await expect(page.locator('#act')).toHaveText('Dejar la caja', { timeout: 60_000 });
     await pc.close();
   });
 });
