@@ -4,6 +4,8 @@ import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
 import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from './grade';
 import { GlowSet } from './glow';
+import { StormEffect } from './storm/post';
+import type { SkyUniforms } from './storm/clouds';
 
 /** Multiplica el color por una exposición ajustable (el ciclo día/noche la mueve). */
 class ExposureEffect extends Effect {
@@ -150,6 +152,12 @@ export interface Post {
   setGrade?(g: Grade): void;
   /** funde hacia la gradación de otro ambiente (noche, tormenta): `k` de 0 a 1, se puede mover cada fotograma */
   setMood?(g: Grade | null, k: number): void;
+  /** tormenta (src/storm): crea su pase, lo compila antes de que llegue, lo regula y dice si está dibujando. Solo WebGL en calidad media o más */
+  attachStorm?(sky: SkyUniforms): void;
+  warmStorm?(): Promise<unknown>;
+  setStorm?(k: number, lensRain: number, flash: number): void;
+  stormActive?(): boolean;
+  storm?: StormEffect | null;
   /** efectos ajustables en vivo (solo niveles medio/alto) */
   fx?: { bloom: BloomEffect; vignette: VignetteEffect; ink: Effect };
 }
@@ -181,7 +189,25 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // en móvil la densidad de píxeles ya disimula los dientes de sierra: el SMAA es un pase de pantalla completa más (tres, con sus texturas de búsqueda)
   if (!q.mobile) composer.addPass(new EffectPass(camera, new SMAAEffect()));
   let enabled = true, expo = 0.5;
+  let storm: StormEffect | null = null, stormPass: EffectPass | null = null;
   return {
+    get storm() { return storm; },
+    attachStorm: (sky) => {
+      storm = new StormEffect(camera, sky, q.mobile ? 14 : q.tier === 'high' ? 26 : 20, q.mobile);
+      stormPass = new EffectPass(camera, storm);
+      stormPass.enabled = false; // en calma no cuesta nada
+      composer.addPass(stormPass, 1); // justo después de la escena: lee el color y el alfa (marca de los charcos) sin tocar
+    },
+    warmStorm: () => {
+      if (!stormPass) return Promise.resolve();
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer.inputBuffer);
+      const job = renderer.compileAsync((stormPass as unknown as { scene: THREE.Scene }).scene, camera);
+      renderer.setRenderTarget(prev);
+      return job;
+    },
+    setStorm: (k, lensRain, flash) => { if (!storm || !stormPass) return; stormPass.enabled = k > 0; storm.set(k, lensRain, flash); },
+    stormActive: () => enabled && !!stormPass?.enabled,
     render: (dt) => {
       if (enabled) { renderer.toneMapping = THREE.NoToneMapping; composer.render(dt); }
       else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = expo * 1.1; renderer.render(scene, camera); }

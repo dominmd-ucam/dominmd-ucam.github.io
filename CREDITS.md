@@ -16,3 +16,15 @@
 - **Rayos de sol** (`src/godrays.ts`): adaptación de `VolumetricLightPass` de [stylized-components](https://github.com/cortiz2894/stylized-components) de Christian Ortiz (MIT).
 - **Dirección de arte**: inspirada en el estilo de *Petit Island* (Xelo Games): colores saturados y soleados, copas de árbol redondas, geometría sencilla.
 - **three.js**, **postprocessing** (pmndrs), **gltf-transform**, **Draco**.
+
+## Técnicas de la tormenta (src/storm)
+
+Código propio, a partir de estas referencias:
+
+- Superficies mojadas y ondas de lluvia: Sébastien Lagarde, serie *Water drop* (Remember Me). Lluvia y salpicaduras: Natalya Tatarchuk, *Artist-Directable Real-Time Rain Rendering* (ATI, 2006).
+- Nubes por raymarching: Andrew Schneider, *The Real-Time Volumetric Cloudscapes of Horizon Zero Dawn* (2015); integración por pasos de Sébastien Hillaire (2016).
+- Noche americana: Jensen y otros, *Night Rendering* (Universidad de Utah, 2000).
+- Rayos: Kim y Lin, *Physically Based Animation and Rendering of Lightning* (UNC).
+- Sacudida de cámara: Squirrel Eiserloh, *Juicing Your Cameras With Math* (GDC 2016).
+- Bloom anamórfico: esquema de KinoStreak, de Keijiro Takahashi.
+- Gotas en la lente: Shawn Hargreaves (MotoGP). Olas de Gerstner: GPU Gems, capítulo 1. Hash sin seno: Dave Hoskins (MIT).

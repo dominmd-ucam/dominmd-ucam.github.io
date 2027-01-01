@@ -28,6 +28,8 @@ export interface Grade {
   /** -1…1, 0 = sin cambio */
   saturation: number;
   contrast: number;
+  /** noche americana, 0–1: ver `nightVision` */
+  night?: number;
 }
 
 /** Amanecer de la isla: la misma saturación y contraste de siempre, con sombras algo azuladas y luces doradas. */
@@ -37,6 +39,9 @@ export const DAWN_GRADE: Grade = {
   shadows: '#6a80a8', highlights: '#b08c62', split: 0.28,
   saturation: 0.16, contrast: 0.08,
 };
+
+/** Tormenta: noche americana y luces sin dorar. La mezcla con la de la isla la mueve src/storm. */
+export const STORM_GRADE: Grade = { ...DAWN_GRADE, highlights: '#84898f', split: 0.16, night: 1 };
 
 export const LUT_SIZE = 32;
 /** LogC EI1000: y = c·log10(a·x + b) + d. Cubre de 0 a ~59 en lineal. */
@@ -54,10 +59,25 @@ function aces(c: number[]): number[] {
   return [clamp01(1.60475 * x - 0.53108 * y - 0.07367 * z), clamp01(-0.10208 * x + 1.10813 * y - 0.00605 * z), clamp01(-0.00327 * x - 0.07276 * y + 1.07602 * z)];
 }
 
+/**
+ * Noche americana («day for night»): con poca luz el ojo pierde el color y vira al azul. Visión escotópica de Jensen y otros (2000);
+ * lo que brilla de verdad (faro, ventanas, rayo) conserva su color. Va en lineal, antes del tone mapping.
+ */
+function nightVision(c: number[], k: number): number[] {
+  const X = 0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2], Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], Z = 0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2];
+  const V = Y * Math.max(1.33 * (1 + (Y + Z) / Math.max(X, 1e-4)) - 1.68, 0); // luminancia escotópica
+  const lg = Math.log10(Math.max(Y, 1e-5)), ss = THREE.MathUtils.smoothstep;
+  const s = ss(lg, -1.9, -0.25);                                              // 0 = solo bastones, 1 = color pleno
+  const rod = 0.4468 * V * (1 - s) + Y * s, dim = 0.86 + 0.14 * ss(lg, -0.5, 0.3); // y subexpuesta
+  // gris azulado de la visión nocturna (cromaticidad 0,25 0,25) en RGB lineal con luminancia 1
+  return [0.8, 0.98, 1.78].map((n, i) => c[i] + ((rod * n * (1 - s) + c[i] * s) * dim - c[i]) * k);
+}
+
 /** Un color de la escena (HDR lineal, ya expuesto) → color final lineal de pantalla. */
 export function applyGrade(rgb: readonly [number, number, number], g: Grade, sh = srgbOf(g.shadows), hi = srgbOf(g.highlights)): number[] {
   const wb = [1 + g.temp * 0.25, 1 - g.tint * 0.15, 1 - g.temp * 0.25];
-  let c = aces(rgb.map((v, i) => v * g.exposure * wb[i]));
+  const lit = rgb.map((v, i) => v * g.exposure * wb[i]);
+  let c = aces(g.night ? nightVision(lit, g.night) : lit);
   // saturación con la fórmula de la librería postprocessing (en lineal): conserva el aspecto que ya tenía la isla
   const avg = (c[0] + c[1] + c[2]) / 3, k = g.saturation > 0 ? 1 - 1 / (1.001 - g.saturation) : -g.saturation;
   c = c.map((v) => clamp01(v + (avg - v) * k));
