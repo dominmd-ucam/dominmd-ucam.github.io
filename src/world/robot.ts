@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadGLTF } from '../assets/loader';
 import { heightAt } from './terrain';
 import type { Obstacle } from './props';
+import { ClipBlender, naturalSpeed } from './clipBlend';
 
 /*
  * Robot "Claude" (Claudito): cubo blanco con pantalla OLED plana por cara (ojos y sonrisa naranjas de píxeles) y tres botones, también blancos, en un costado.
@@ -11,8 +12,10 @@ import type { Obstacle } from './props';
  */
 
 const URL = `${import.meta.env.BASE_URL}models/characters/robot.glb`;
-/** velocidad al andar: la zancada del clip Walk está hecha para esta */
+/** velocidad al andar (m/s); el clip Walk se acelera o frena para que a esta velocidad los pies no patinen */
 const SPEED = 0.9;
+/** giro sin andar: empieza a girarse cuando le falta más que esto (rad) y para al quedar de frente; mientras, da pasitos */
+const TURN_START = 0.55, TURN_STOP = 0.06;
 
 type Face = 'calm' | 'blink' | 'happy';
 
@@ -31,9 +34,10 @@ function drawFace(g: CanvasRenderingContext2D, face: Face) {
 
 export class Robot {
   readonly group = new THREE.Group();
-  private mixer: THREE.AnimationMixer | null = null;
-  private actions: Record<string, THREE.AnimationAction> = {};
-  private current = '';
+  private clips: ClipBlender | null = null;
+  /** velocidad a la que el clip Walk no patina, medida al cargar */
+  private walkSpeed = SPEED;
+  private turning = false;
   private faceCtx: CanvasRenderingContext2D | null = null;
   private faceTex: THREE.CanvasTexture | null = null;
   private face: Face = 'calm';
@@ -60,11 +64,15 @@ export class Robot {
     root.updateMatrixWorld(true);
     const body = root.getObjectByName('body');
     if (body) this.decorate(root, body);
-    this.mixer = new THREE.AnimationMixer(root);
-    for (const clip of gltf.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
-    const wave = this.actions.Wave;
-    if (wave) { wave.setLoop(THREE.LoopOnce, 1); wave.clampWhenFinished = false; }
-    this.play('Idle');
+    const walk = gltf.animations.find((c) => c.name === 'Walk');
+    const feet = ['footL', 'footR'].map((n) => root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
+    if (walk) this.walkSpeed = naturalSpeed(root, walk, feet) || SPEED;
+    const mixer = new THREE.AnimationMixer(root), actions: Record<string, THREE.AnimationAction> = {};
+    for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+    actions.Wave?.setLoop(THREE.LoopOnce, 1);
+    if (actions.Walk) actions.Walk.timeScale = SPEED / this.walkSpeed;
+    this.clips = new ClipBlender(mixer, actions);
+    this.clips.play('Idle');
   }
 
   /** Pantalla con cara animada (medidas de scripts/build-robot.mjs, en metros). */
@@ -80,14 +88,7 @@ export class Robot {
     root.add(screen); screen.updateMatrixWorld(true); body.attach(screen); // colgada del hueso del cuerpo: se mueve con él
   }
 
-  private play(name: string, fade = 0.25) {
-    const next = this.actions[name];
-    if (!next || this.current === name) return;
-    const prev = this.actions[this.current];
-    next.reset().fadeIn(fade).play();
-    if (prev) prev.fadeOut(fade);
-    this.current = name;
-  }
+  private play(name: string, fade = 0.25) { this.clips?.play(name, fade); }
 
   private setFace(f: Face) {
     if (f === this.face || !this.faceCtx || !this.faceTex) return;
@@ -103,44 +104,63 @@ export class Robot {
     }
   }
 
+  /** Gira hacia `face`: andando, siempre; parado, a golpes (con pasitos) para que los pies no resbalen girando en el sitio. */
+  private turnTo(face: number, dt: number, walking: boolean) {
+    const diff = Math.atan2(Math.sin(face - this.group.rotation.y), Math.cos(face - this.group.rotation.y));
+    if (!walking) {
+      if (!this.turning && Math.abs(diff) > TURN_START) this.turning = true;
+      else if (this.turning && Math.abs(diff) < TURN_STOP) this.turning = false;
+      if (!this.turning) return;
+      // parado gira a 3 rad/s como mucho: un giro en el sitio rápido arrastra los pies
+      this.group.rotation.y += THREE.MathUtils.clamp(diff * Math.min(1, dt * 6), -3 * dt, 3 * dt);
+      return;
+    }
+    this.turning = false;
+    this.group.rotation.y += diff * Math.min(1, dt * 6);
+  }
+
   update(dt: number, t: number, player: THREE.Vector3) {
-    if (!this.mixer) return;
+    if (!this.clips) return;
     const p = this.group.position;
     const toPlayer = Math.hypot(player.x - p.x, player.z - p.z);
     // saluda al acercarte (y otra vez si te vas lejos y vuelves)
     if (toPlayer > 9) this.greeted = false;
-    if (!this.greeted && toPlayer < 4) { this.greeted = true; this.waveT = 2.6; }
-    let face: number | null = null;
+    if (!this.greeted && toPlayer < 4) { this.greeted = true; this.waveT = 2.6; this.clips.play('Wave', 0.2, true); }
+    let face: number | null = null, walking = false;
     if (this.waveT > 0) {
       this.waveT -= dt;
       this.play('Wave', 0.2);
       face = Math.atan2(player.x - p.x, player.z - p.z);
     } else if (toPlayer < 2.5) {
-      this.play('Idle'); face = Math.atan2(player.x - p.x, player.z - p.z); // se queda mirándote
+      face = Math.atan2(player.x - p.x, player.z - p.z); // se queda mirándote
+      if (this.turning && this.clips.actions.Walk) this.clips.actions.Walk.timeScale = 0.8 * SPEED / this.walkSpeed; // pasitos al girar
+      this.play(this.turning ? 'Walk' : 'Idle', 0.2);
     } else {
       const dx = this.target.x - p.x, dz = this.target.y - p.z, d = Math.hypot(dx, dz);
       if (d < 0.15) {
         this.play('Idle');
         if ((this.waitT -= dt) < 0) { this.waitT = 2 + Math.random() * 4; this.pickTarget(); }
       } else {
-        this.play('Walk');
-        const step = Math.min(d, SPEED * dt);
+        this.play('Walk', 0.3);
+        walking = true;
+        // avanza en proporción al peso de Walk (al arrancar el cuerpo va al ritmo de los pies) y frena al llegar,
+        // con la cadencia del clip al mismo ritmo: así el pie apoyado no resbala
+        const slow = Math.min(1, d / 0.45 + 0.25), walkA = this.clips.actions.Walk;
+        if (walkA) walkA.timeScale = (SPEED * slow) / this.walkSpeed;
+        const step = Math.min(d, SPEED * slow * this.clips.weight('Walk') * dt);
         const nx = p.x + (dx / d) * step, nz = p.z + (dz / d) * step;
         if (this.obstacles.some((o) => o !== this.body && Math.hypot(o.x - nx, o.z - nz) < o.r + 0.35) || Math.hypot(player.x - nx, player.z - nz) < 0.8) this.target.set(p.x, p.z);
         else { p.x = nx; p.z = nz; }
         face = Math.atan2(dx, dz);
       }
     }
-    if (face !== null) {
-      const diff = Math.atan2(Math.sin(face - this.group.rotation.y), Math.cos(face - this.group.rotation.y));
-      this.group.rotation.y += diff * Math.min(1, dt * 6);
-    }
+    if (face !== null) this.turnTo(face, dt, walking);
     p.y += (heightAt(p.x, p.z) - p.y) * Math.min(1, dt * 12);
     this.body.x = p.x; this.body.z = p.z;
     // gestos de la pantalla: contento al saludar, parpadeo de vez en cuando
     if (this.waveT > 0) this.setFace('happy');
     else if (t > this.nextBlink) { this.setFace('blink'); if (t > this.nextBlink + 0.14) { this.nextBlink = t + 2 + Math.random() * 3; this.setFace('calm'); } }
     else this.setFace('calm');
-    this.mixer.update(dt);
+    this.clips.update(dt);
   }
 }
