@@ -338,6 +338,8 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
     // flores: corros donde lo dice el ruido, con un color dominante en cada zona
     const fm: number[] = [], fc: number[] = [], franks: number[] = [];
     const flowerTries = Math.round(CELL * CELL * 2.2);
+    // semilla propia: si siguiera la de la hierba, las flores cambiarían de sitio al rehacer el bloque con más hojas
+    seed = (cx * 19349663) ^ (cz * 83492791) ^ 0x2545f491;
     for (let n = 0; n < flowerTries; n++) {
       if (n % 200 === 199) yield;
       const x = x0 + rnd() * CELL, z = z0 + rnd() * CELL, size = rnd(), turn = rnd(), tone = rnd();
