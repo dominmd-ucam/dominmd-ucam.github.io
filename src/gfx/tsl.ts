@@ -16,7 +16,7 @@ type N = any;
 const {
   Fn, If, Discard, float, int, vec2, vec3, vec4, mat3, mat4, ivec2, uniform, uniformArray, texture, buffer, attribute, varying,
   instanceIndex, batchIndirectIndex, instancedBufferAttribute, instancedDynamicBufferAttribute, textureLoad, textureSize, OnBeforeFrameUpdate,
-  sin, cos, fract, floor, dot, mix, smoothstep, step, length, normalize, abs, pow, max, clamp, exp, distance, reflect, cross, dFdx, dFdy,
+  sin, cos, sign, fract, floor, dot, mix, smoothstep, step, length, normalize, abs, pow, max, clamp, exp, distance, reflect, cross, dFdx, dFdy,
   positionLocal, positionWorld, positionGeometry, normalGeometry, normalWorld, normalView, positionViewDirection, cameraPosition,
   cameraProjectionMatrix, cameraViewMatrix, modelWorldMatrix, diffuseColor, output,
   BRDF_GGX, BRDF_Lambert, F_Schlick, diffuseContribution, specularColor, specularColorBlended, specularF90, roughness,
@@ -88,6 +88,9 @@ function batchMatrixOf(bm: THREE.BatchedMesh): N {
   return mat4(textureLoad(tex, ivec2(x, y)), textureLoad(tex, ivec2(x.add(1), y)), textureLoad(tex, ivec2(x.add(2), y)), textureLoad(tex, ivec2(x.add(3), y)));
 }
 
+/* colores de la raíz y la punta de la hoja ligera (ROOT y TIP de grass.ts, en lineal) */
+const GRASS_ROOT = [0.5, 0.56, 0.5] as const, GRASS_TIP = [1.36, 1.3, 0.9] as const;
+
 /* ---------- ganchos por tipo de material ---------- */
 interface Ctx { m: IslandMaterial; t: TslTag; builder: N }
 interface Hooks {
@@ -106,12 +109,31 @@ const HOOKS: Record<TslTag['kind'], Hooks> = {
       const uTime = un(t.u.uTime), uPlayer = un(t.u.uPlayer);
       const im = instanceMatrixOf(builder, (builder.object as THREE.InstancedMesh).instanceMatrix);
       const ip = im.element(3).xz, py = im.element(3).y;
-      const bladeH = length(im.element(1).xyz);
-      const y = positionGeometry.y, bend = y.mul(y);
+      // detalle continuo (ver grass.ts): rank en la escala Z, fracción visible según la distancia y paso a la hoja ligera
+      const zs = length(im.element(2).xyz), rank = zs.sub(1);
+      const fade = un(t.u.uFade), morphR = un(t.u.uMorph), fd = distance(ip, un(t.u.uFocus));
+      const keep = mix(1.4, 0.2, smoothstep(fade.x, fade.y, fd)).mul(float(1).sub(smoothstep(fade.y, fade.z, fd)));
+      const grow = clamp(keep.sub(rank).div(0.4), 0, 1);
+      const wide = mix(1.7, 1.0, clamp(keep, 0, 1)).mul(grow.sqrt());
+      const morph = smoothstep(morphR.x, morphR.y, fd);
+      const g = positionGeometry, y = g.y, bend = y.mul(y);
+      let px: N, pz: N, colorMix: N = vec3(1);
+      if (t.k?.flower) {
+        px = g.x.mul(wide);
+        pz = g.z.mul(length(im.element(0).xyz)).div(zs).mul(wide);
+      } else {
+        px = mix(g.x, sign(g.x).mul(0.4).mul(float(1).sub(y)), morph).mul(wide);
+        pz = mix(g.z, y.mul(0.24), morph).mul(grow).div(zs);
+        const lite = mix(vec3(...GRASS_ROOT), vec3(...GRASS_TIP), y);
+        colorMix = mix(vec3(1), lite.div(attribute('color', 'vec3')), morph);
+      }
+      positionLocal.assign(im.mul(vec4(px, y.mul(grow), pz, 1)).xyz);
+      const bladeH = length(im.element(1).xyz).mul(grow);
       const windDir = vec2(0.8, 0.6);
       const along = dot(ip, windDir);
-      const gust = sin(along.mul(0.11).sub(uTime.mul(0.85))).mul(0.5).add(0.5);
-      const wave = sin(along.mul(0.8).sub(uTime.mul(2.3)).add(ip.y.mul(0.15))).mul(0.5).add(0.5);
+      const gn = noise2(ip.sub(windDir.mul(uTime.mul(6.5))).mul(0.085));
+      const gust = smoothstep(0.2, 0.8, gn);
+      const wave = sin(along.mul(0.8).sub(uTime.mul(2.3)).add(gn.mul(7))).mul(0.5).add(0.5);
       const sway = gust.mul(0.8).add(0.2).mul(wave.mul(0.55).add(0.45));
       const dp = ip.sub(uPlayer.xz), dist = length(dp);
       let push: N = float(1).sub(smoothstep(0.2, 1.0, dist)).mul(step(abs(uPlayer.y.sub(py)), 1.5));
@@ -133,15 +155,19 @@ const HOOKS: Record<TslTag['kind'], Hooks> = {
       m.vars = {
         vGust: varying(gust.mul(wave).mul(y).mul(float(1).sub(push)), 'vGust'), vCloud: varying(cloudShadow(ip, uTime), 'vCloud'),
         vBH: varying(y, 'vBH'), vBladeN: varying(normalize(im.element(2).xyz), 'vBladeN'),
+        vLite: varying(colorMix, 'vLite'), vNoShadow: varying(step(fract(rank.mul(977.13)), morph), 'vNoShadow'),
       };
     },
     color({ m }) {
+      diffuseColor.rgb.mulAssign(m.vars!.vLite);
       diffuseColor.rgb.addAssign(vec3(0.07, 0.08, 0.025).mul(m.vars!.vGust));
       diffuseColor.rgb.mulAssign(float(1).sub(m.vars!.vCloud.mul(0.2)));
     },
     setup({ m, t }) {
       // la misma normal (+Y) por las dos caras, sin la vuelta de la cara trasera
       m.normalNode = normalize(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);
+      // lejos no se mira la sombra, hoja a hoja (grass.ts)
+      m.receivedShadowPositionNode = Fn(() => positionWorld.add(vec3(0, m.vars!.vNoShadow.mul(2000), 0)))();
       // contraluz (grass.ts): mirando al sol a través de la hoja, más en la punta y en las hojas de canto
       // m.vars los deja el gancho de vértice, que se construye después de setup: se leen dentro del Fn (al compilar)
       const trans = Fn(() => {
@@ -243,24 +269,28 @@ const HOOKS: Record<TslTag['kind'], Hooks> = {
         // suelo pintado a mano: manchas de dos tonos, trazos en la dirección del viento, ondas en la arena y vetas en la roca
         const big = noise2(sp.mul(0.18)).mul(0.65).add(noise2(sp.mul(0.55).add(7.3)).mul(0.35));
         const tone = smoothstep(0.48, 0.56, big);
-        const rs = vec2(sp.x.mul(0.8).add(sp.y.mul(0.6)), sp.x.mul(-0.6).add(sp.y.mul(0.8)));
-        const strokes = noise2(vec2(rs.x.mul(0.9), rs.y.mul(3.2))).mul(0.6).add(noise2(sp.mul(2.7)).mul(0.4));
+        // matas pintadas (groundtex.ts), a dos escalas
+        const ground = un(u.uGround);
+        const g1 = ground.sample(vec2(sp.x.mul(0.8).add(sp.y.mul(0.6)), sp.x.mul(-0.6).add(sp.y.mul(0.8))).div(5.5));
+        const g2 = ground.sample(sp.div(23));
+        const tuft = g1.r.sub(0.5).mul(0.75).add(g2.r.sub(0.5).mul(0.45)).add(g2.b.sub(0.5).mul(0.2));
         const grassy = land.mul(smoothstep(0.75, 0.9, vUp));
-        diffuseColor.rgb.mulAssign(mix(float(1), mix(0.9, 1.07, tone).mul(strokes.mul(0.12).add(0.94)), grassy));
+        diffuseColor.rgb.mulAssign(mix(float(1), mix(0.92, 1.06, tone).mul(tuft.mul(0.55).add(1)), grassy));
+        diffuseColor.rgb.mulAssign(vec3(0.16, 0.06, -0.16).mul(grassy.mul(tuft)).add(1));
         diffuseColor.rgb.assign(mix(diffuseColor.rgb, diffuseColor.rgb.mul(vec3(1.06, 1.04, 0.86)), tone.mul(grassy).mul(0.5)));
         const sandy = float(1).sub(land).mul(smoothstep(-0.3, 0.2, w.y));
         const ripple = sin(dot(sp, vec2(0.9, 0.45)).mul(3.0).add(noise2(sp.mul(0.7)).mul(5.0)));
-        diffuseColor.rgb.mulAssign(sandy.mul(ripple.mul(0.035).add(hash2(floor(sp.mul(9.0))).sub(0.5).mul(0.06))).add(1));
+        diffuseColor.rgb.mulAssign(sandy.mul(ripple.mul(0.035).add(g1.g.sub(0.5).mul(0.22))).add(1));
         const rocky = land.mul(float(1).sub(smoothstep(0.62, 0.8, vUp)));
         const strata = smoothstep(0.35, 0.5, fract(w.y.mul(1.6).add(noise2(sp.mul(0.6)).mul(0.8))));
-        diffuseColor.rgb.mulAssign(float(1).sub(rocky.mul(strata).mul(0.14)));
+        diffuseColor.rgb.mulAssign(float(1).sub(rocky.mul(strata.mul(0.14).add(g1.b.sub(0.5).mul(0.25)))));
       }
       // camino: tierra con borde irregular y alguna piedrecita
       const pm = un(u.uPath).sample(sp.div(Number(t.k?.world ?? 320)).add(0.5)).r;
       const pv = pm.add(noise2(sp.mul(1.4)).sub(0.5).mul(0.28));
       const pEdge = smoothstep(0.4, 0.47, pv);
       let dirt: N = mix(vec3(0.56, 0.42, 0.27), vec3(0.72, 0.58, 0.4), noise2(sp.mul(0.9)));
-      dirt = dirt.mul(hash2(floor(sp.mul(6.0))).mul(0.16).add(0.92));
+      dirt = t.k?.detail ? dirt.mul(un(u.uGround).sample(sp.div(3.2)).g.sub(0.5).mul(0.55).add(1)) : dirt.mul(hash2(floor(sp.mul(6.0))).mul(0.16).add(0.92));
       dirt = mix(dirt.mul(0.8), dirt, smoothstep(0.47, 0.58, pv));
       diffuseColor.rgb.assign(mix(diffuseColor.rgb, dirt, pEdge.mul(land)));
       // cáusticas: dos redes de Voronoi que se deslizan, apagadas con la profundidad y junto a la orilla

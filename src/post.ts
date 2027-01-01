@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, type Pass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, type Pass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
 import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from './grade';
@@ -37,7 +37,7 @@ class InkEffect extends Effect {
         float lx = 2.0 * w0 - invZ(uv + vec2(o.x, 0.0)) - invZ(uv - vec2(o.x, 0.0));
         float ly = 2.0 * w0 - invZ(uv + vec2(0.0, o.y)) - invZ(uv - vec2(0.0, o.y));
         float z0 = 1.0 / w0;
-        float edge = smoothstep(0.04, 0.12, max(lx, ly) / w0) * (1.0 - smoothstep(30.0, 75.0, z0));
+        float edge = smoothstep(0.035, 0.17, max(lx, ly) / w0) * (1.0 - smoothstep(22.0, 60.0, z0));
         outputColor.rgb = mix(inputColor.rgb, inputColor.rgb * vec3(0.3, 0.28, 0.38), edge * strength);
       }`, { attributes: EffectAttribute.DEPTH, uniforms: new Map<string, THREE.Uniform>([['strength', new THREE.Uniform(0.85)]]) });
   }
@@ -249,7 +249,8 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   aerial.fog = scene.fog as THREE.FogExp2 | null;
   composer.addPass(new EffectPass(camera, aerial, ink, ...(rays ? [rays] : []), glow, exposure, bloom, grade, vignette));
   // en móvil la densidad de píxeles ya disimula los dientes de sierra: el SMAA es un pase de pantalla completa más (tres, con sus texturas de búsqueda)
-  if (!q.mobile) composer.addPass(new EffectPass(camera, new SMAAEffect()));
+  // en móvil, FXAA: una sola pasada, que quita la mayor parte del parpadeo de bordes finos
+  composer.addPass(new EffectPass(camera, q.mobile ? new FXAAEffect() : new SMAAEffect()));
   // Oclusión ambiental (N8AO, CC0), solo en escritorio y a media resolución: oscurece los rincones y el pie de las cosas.
   // Con un tono azulado en vez de negro, como las sombras de la isla. Conserva el alfa, así que la máscara de contornos sigue valiendo.
   // Se descarga aparte y entra cuando llega: no retrasa la carga.
