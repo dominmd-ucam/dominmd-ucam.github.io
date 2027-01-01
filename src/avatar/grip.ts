@@ -101,27 +101,41 @@ export class Grip {
   /** `armature`: nodo del que cuelga la cadera (con su matriz del mundo al día). */
   apply(h: Hold, armature: THREE.Object3D, meshes: THREE.SkinnedMesh[]) {
     if (h.weight <= 0) return;
-    const palms = this.measure(meshes);
+    const palms = this.measure(meshes), toRig = this.toRig(h, armature);
     for (const [b, q] of this.saved) q.copy(b.quaternion);
     this.held = true;
-    h.object.updateWorldMatrix(true, false);
-    const toRig = new THREE.Matrix4().copy(armature.matrixWorld).invert().multiply(h.object.matrixWorld);
     SIDES.forEach((s, i) => { this.short[i] = this.arm(s, h.hands[i], h, palms[s], toRig); });
+  }
+
+  private toRig(h: Hold, armature: THREE.Object3D) {
+    h.object.updateWorldMatrix(true, false);
+    return new THREE.Matrix4().copy(armature.matrixWorld).invert().multiply(h.object.matrixWorld);
+  }
+
+  /** Lo que le falta al brazo que menos llega con la postura actual del tronco (cm; negativo = le sobra). */
+  missing(h: Hold, armature: THREE.Object3D, meshes: THREE.SkinnedMesh[]): number {
+    const palms = this.measure(meshes), toRig = this.toRig(h, armature);
+    return Math.max(...SIDES.map((s, i) => { const g = this.goal(s, h.hands[i], palms[s], toRig); return g.goal.distanceTo(g.start) - g.a - g.b; }));
+  }
+
+  /** Hombro y sitio de la muñeca (con su giro) para que la palma toque el punto, en los ejes del esqueleto. */
+  private goal(side: Side, c: Contact, palm: Palm, toRig: THREE.Matrix4) {
+    const get = (n: string) => this.bones[`${P}${side}${n}`];
+    const qp = new THREE.Quaternion(), start = new THREE.Vector3();
+    for (const b of [...SPINE.map((n) => this.bones[P + n]), get('Shoulder')]) { start.add(v1.copy(b.position).applyQuaternion(qp)); qp.multiply(b.quaternion); }
+    start.add(v1.copy(get('Arm').position).applyQuaternion(qp));
+    const hit = c.point.clone().applyMatrix4(toRig), normal = c.normal.clone().transformDirection(toRig), along = c.fingers.clone().transformDirection(toRig);
+    const qw = frame(palm.normal, palm.along, normal.negate(), along, new THREE.Quaternion());
+    const goal = hit.sub(v1.copy(palm.point).applyQuaternion(qw));
+    return { qp, start, qw, goal, a: get('ForeArm').position.length(), b: get('Hand').position.length() };
   }
 
   private arm(side: Side, c: Contact, h: Hold, palm: Palm, toRig: THREE.Matrix4): number {
     const get = (n: string) => this.bones[`${P}${side}${n}`];
     const arm = get('Arm'), fore = get('ForeArm'), hand = get('Hand');
-    // hombro en los ejes del esqueleto, siguiendo la cadena desde la cadera
-    const qp = new THREE.Quaternion(), start = new THREE.Vector3();
-    for (const b of [...SPINE.map((n) => this.bones[P + n]), get('Shoulder')]) { start.add(v1.copy(b.position).applyQuaternion(qp)); qp.multiply(b.quaternion); }
-    start.add(v1.copy(arm.position).applyQuaternion(qp));
+    const { qp, start, qw, goal, a, b } = this.goal(side, c, palm, toRig);
     const qa = qp.clone().multiply(arm.quaternion), qf = qa.clone().multiply(fore.quaternion);
-    // dónde tiene que quedar la muñeca para que la palma toque el punto
-    const hit = c.point.clone().applyMatrix4(toRig), normal = c.normal.clone().transformDirection(toRig), along = c.fingers.clone().transformDirection(toRig);
-    const qw = frame(palm.normal, palm.along, normal.negate(), along, new THREE.Quaternion());
-    const goal = hit.sub(v1.copy(palm.point).applyQuaternion(qw));
-    const a = fore.position.length(), b = hand.position.length(), axis = goal.clone().sub(start), dist = axis.length();
+    const axis = goal.clone().sub(start), dist = axis.length();
     axis.normalize();
     const reach = THREE.MathUtils.clamp(dist, Math.abs(a - b) + 0.5, (a + b) * 0.998);
     // el codo cae hacia fuera y abajo (+x es la izquierda del personaje, −y su espalda, +z el suelo)

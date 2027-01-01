@@ -22,12 +22,12 @@ interface PropDef {
   hover: number;
 }
 
-const stone = (name: string): PropDef => ({ name, r: 0.2, h: 0.34, depth: 0.38, grip: 'side', gripY: 0.16, curl: 0.3, carryY: 0.55, bend: 1, turns: 0, hover: 0 });
+const stone = (name: string): PropDef => ({ name, r: 0.2, h: 0.34, depth: 0.38, grip: 'side', gripY: 0.21, curl: 0.3, carryY: 0.55, bend: 1, turns: 0, hover: 0 });
 /** Por código (el que viaja por la red): 0 nada, 1 caja, 2 llave, 3–5 piedras rúnicas. */
 export const PROPS: readonly PropDef[] = [
   stone(''),
-  { name: t('la caja', 'the crate'), r: 0.21, h: 0.36, depth: 0.4, grip: 'side', gripY: 0.18, curl: 0.06, carryY: 0.55, bend: 1, turns: 4, hover: 0 },
-  { name: t('la llave del cofre', 'the chest key'), r: 0.1, h: 0.1, depth: 0.1, grip: 'under', gripY: 0.05, curl: 0.75, carryY: 0.6, bend: 0.15, turns: 2, hover: 0.62 },
+  { name: t('la caja', 'the crate'), r: 0.21, h: 0.36, depth: 0.4, grip: 'side', gripY: 0.22, curl: 0.06, carryY: 0.55, bend: 1, turns: 4, hover: 0 },
+  { name: t('la llave del cofre', 'the chest key'), r: 0.1, h: 0.1, depth: 0.1, grip: 'under', gripY: 0.05, curl: 0.75, carryY: 0.6, bend: 0.3, turns: 2, hover: 0.72 },
   stone(t('la piedra del sol', 'the sun stone')), stone(t('la piedra de la luna', 'the moon stone')), stone(t('la piedra de la ola', 'the wave stone')),
 ];
 /** código de la primera piedra rúnica */
@@ -71,7 +71,7 @@ export function buildProp(code: number): THREE.Group {
   const g = new THREE.Group();
   let parts = cache.get(code);
   if (!parts) {
-    parts = code === 1 ? crate() : code === 2 ? key() : [[roughen(at(new THREE.CylinderGeometry(0.165, 0.2, 0.34, 14, 4), 0, 0.17, 0), 0.3, 0.07, code * 5), rock]];
+    parts = code === 1 ? crate() : code === 2 ? key() : [[roughen(at(new THREE.CylinderGeometry(0.165, 0.2, 0.34, 14, 4), 0, 0.17, 0), 0.3, 0.05, code * 5), rock]];
     cache.set(code, parts);
   }
   for (const [geo, m] of parts) {
@@ -82,7 +82,7 @@ export function buildProp(code: number): THREE.Group {
     const top = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), m); top.rotation.x = -Math.PI / 2; top.position.y = 0.352; g.add(top);
     for (const s of [0, Math.PI]) { // y en dos costados, para reconocerla de lejos
       const side = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.19), m);
-      side.position.set(0, 0.18, 0.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), s); side.rotation.set(-0.1, s, 0, 'YXZ'); g.add(side);
+      side.position.set(0, 0.18, 0.187).applyAxisAngle(new THREE.Vector3(0, 1, 0), s); side.rotation.set(-0.1, s, 0, 'YXZ'); g.add(side);
     }
     g.userData.glow = m;
   }

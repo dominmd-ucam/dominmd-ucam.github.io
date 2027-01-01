@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PlayerSim, type SimWorld, type SimControls } from '../src/sim/player.ts';
 import { FixedStep } from '../src/sim/fixedStep.ts';
+import { CarrySim, slabsSolved } from '../src/sim/carry.ts';
+import { slide } from '../src/collide.ts';
 
 /** isla llana de mentira, sin cueva ni muelle, con obstáculos opcionales */
 const flat = (obstacles: SimWorld['obstacles'] = []): SimWorld => ({
@@ -94,4 +96,55 @@ test('el paso fijo tira el retraso en vez de acumularlo tras un tirón largo', (
   n = 0;
   loop.advance(1 / 60, () => n++);
   assert.equal(n, 1);
+});
+
+test('coger y dejar dura lo mismo a cualquier fps y las manos no sueltan el objeto hasta que está apoyado', () => {
+  const at = RATES.map((fps) => {
+    const c = new CarrySim(), loop = new FixedStep(60), log: string[] = [];
+    let time = 0, lifted = 0, rested = 0;
+    c.onPhase = (p) => { log.push(p); if (p === 'lift') lifted = time; if (p === 'release') rested = time; };
+    c.pick();
+    for (let f = 0; f < 4 * fps; f++) {
+      if (f === 2 * fps) assert.ok(c.drop());
+      loop.advance(1 / fps, (dt) => {
+        time += dt; c.step(dt, true);
+        if (['lift', 'carry', 'lower'].includes(c.phase)) assert.equal(c.sample(1).weight, 1);
+      });
+    }
+    assert.deepEqual(log, ['walk', 'reach', 'lift', 'carry', 'walk', 'lower', 'release', 'free']);
+    return [lifted, rested];
+  });
+  for (const [a, b] of at) { assert.ok(Math.abs(a - at[1][0]) < 0.04); assert.ok(Math.abs(b - at[1][1]) < 0.04); }
+});
+
+test('si algo impide llegar al objeto, se deja de intentar; al dejarlo, sigue en brazos', () => {
+  const c = new CarrySim();
+  c.pick(); for (let i = 0; i < 120; i++) c.step(1 / 60, false);
+  assert.equal(c.phase, 'free');
+  c.pick(); for (let i = 0; i < 90; i++) c.step(1 / 60, true);
+  c.drop(); for (let i = 0; i < 120; i++) c.step(1 / 60, false);
+  assert.equal(c.phase, 'carry');
+});
+
+test('cargado no se corre, salta ni rueda; y el jugador va solo hasta el sitio que se le pide', () => {
+  const sim = new PlayerSim(flat(), [0, 0]), c = controls({ move: { x: 0, y: -1 }, sprint: true });
+  sim.loaded = true;
+  let high = 0;
+  run(60, 1, sim, c, () => { c.jump = c.roll = true; high = Math.max(high, sim.y); });
+  assert.ok(sim.horizontalSpeed < 3 && high < 0.01 && !sim.rolling, `v ${sim.horizontalSpeed} y ${high}`);
+  sim.stand = { x: sim.x + 0.6, z: sim.z, heading: 1 };
+  run(60, 1, sim, c);
+  assert.ok(sim.arrived, `${sim.x} ${sim.z} ${sim.heading}`);
+});
+
+test('lo que está en lo alto de la meseta no estorba dentro de la cueva', () => {
+  const o = [{ x: 0, z: 1, r: 0.5, top: true }];
+  assert.ok(slide(0, 0, 0, 5, 0.1, o, 0.35).z < 0.2);
+  assert.equal(slide(0, 0, 0, 5, 0.1, o, 0.35, true).z, 0.5);
+});
+
+test('las piedras solo valen cada una en su losa', () => {
+  assert.ok(slabsSolved([0, 1, 2]));
+  assert.ok(!slabsSolved([1, 0, 2]));
+  assert.ok(!slabsSolved([0, 1, -1]));
 });

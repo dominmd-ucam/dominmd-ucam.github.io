@@ -32,18 +32,21 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const BODY_R = 0.35;
 /** distancia máxima (m) a la que se ofrece coger algo o una losa */
 const REACH = 1.45, SLAB_REACH = 1.9;
+/** lo que el choque se queda por dentro del objeto, para poder arrimarse a cogerlo (m) */
+const SNUG = 0.07;
 /** distancia del cuerpo al centro del objeto cuando está en el suelo */
-const standOff = (code: number) => PROPS[code].r + BODY_R + 0.04;
+const standOff = (code: number) => PROPS[code].r - SNUG + BODY_R + 0.03;
 const height = (p: Player) => p.avatar?.height ?? 1.7;
 
 const ray = new THREE.Raycaster(), from = new THREE.Vector3(), dir = new THREE.Vector3(), inv = new THREE.Matrix4(), nm = new THREE.Matrix3();
 /** Apoyo de cada palma para quien mira al objeto con giro `heading`: rayo desde fuera contra la malla, guardado en los ejes del objeto. */
-function contacts(object: THREE.Object3D, code: number, heading: number): [Contact, Contact] {
-  const d = PROPS[code];
+function contacts(object: THREE.Object3D, code: number, heading: number, tall: number): [Contact, Contact] {
+  // los bajitos lo cogen más arriba y más cerca del cuerpo: tienen los brazos cortos
+  const d = PROPS[code], small = THREE.MathUtils.clamp((1.7 - tall) / 0.55, 0, 1);
   object.updateWorldMatrix(true, true);
   inv.copy(object.matrixWorld).invert();
   const one = (s: 1 | -1): Contact => {
-    if (d.grip === 'side') { from.set(s, d.gripY, -0.03); dir.set(-s, 0, 0); }
+    if (d.grip === 'side') { from.set(s, d.gripY + small * 0.05, -0.03 - small * 0.08); dir.set(-s, 0, 0); }
     else { from.set(s * 0.15, d.gripY - 1, 0); dir.set(0, 1, 0); }
     from.applyAxisAngle(UP, heading).add(object.position); dir.applyAxisAngle(UP, heading);
     ray.set(from, dir);
@@ -138,9 +141,9 @@ export class Carrier implements Hold {
   }
 
   private pick(o: Prop) {
-    if (o.owner || this.sim.loaded || !this.approach(o.code, o.x, o.y, o.z, o.yaw)) return;
+    if (o.owner || this.sim.loaded || !this.approach(o.code, o.x, o.y - PROPS[o.code].hover, o.z, o.yaw)) return;
     o.owner = this; this.prop = o; this.object = o.object; this.curl = PROPS[o.code].curl;
-    this.hands = contacts(o.object, o.code, this.player.sim.stand!.heading);
+    this.hands = contacts(o.object, o.code, this.player.sim.stand!.heading, height(this.player));
     this.sim.pick();
   }
 
@@ -248,8 +251,8 @@ export class CarryWorld {
 
   add(code: number, x: number, z: number, yaw = 0, y = heightAt(x, z)): Prop {
     const d = PROPS[code], object = buildProp(code);
-    const o: Prop = { code, object, x, y, z, yaw, obstacle: { x, z, r: d.r }, owner: null, locked: false };
-    if (d.turns === 4) o.obstacle.box = { hw: d.depth / 2, hd: d.depth / 2, rot: yaw };
+    const o: Prop = { code, object, x, y, z, yaw, obstacle: { x, z, r: d.r - SNUG }, owner: null, locked: false };
+    if (d.turns === 4) o.obstacle.box = { hw: d.depth / 2 - SNUG, hd: d.depth / 2 - SNUG, rot: yaw };
     this.scene.add(object);
     this.props.push(o); this.obstacles.push(o.obstacle);
     this.settle(o, { x, y: y + d.hover, z, yaw });
@@ -291,7 +294,7 @@ export class RemoteHold implements Hold {
       this.code = code;
       if (code) {
         this.object = buildProp(code); this.scene.add(this.object);
-        this.hands = contacts(this.object, code, 0); this.curl = PROPS[code].curl; this.weight = 0;
+        this.hands = contacts(this.object, code, 0, this.tall()); this.curl = PROPS[code].curl; this.weight = 0;
       }
     }
     if (!code) return null;

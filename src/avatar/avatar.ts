@@ -513,8 +513,8 @@ export class Avatar {
   }
   private _stance = [new THREE.Vector2(), new THREE.Vector2()];
 
-  /** Mueve el tobillo (`dy` arriba, `dx` a su izquierda, `dz` adelante; cm) doblando la rodilla (dos huesos) y gira el pie: `pitch` con la pendiente, `yaw` la punta. */
-  private plant(side: 'Left' | 'Right', dy: number, pitch: number, dx = 0, dz = 0, yaw = 0) {
+  /** Mueve el tobillo (`dy` arriba, `dx` a su izquierda, `dz` adelante; cm) doblando la rodilla (dos huesos) y gira el pie: `pitch` con la pendiente, `yaw` la punta. `open`: la rodilla va hacia delante y abierta hacia fuera. */
+  private plant(side: 'Left' | 'Right', dy: number, pitch: number, dx = 0, dz = 0, yaw = 0, open = 0) {
     this.leg(side);
     const { _h: h, _k: k, _f: f, _t: t, _d: d, _n: n, _v: v } = this;
     const hips = this.bones.mixamorigHips, up = this.bones[`mixamorig${side}UpLeg`], lo = this.bones[`mixamorig${side}Leg`], ft = this.bones[`mixamorig${side}Foot`];
@@ -523,7 +523,8 @@ export class Avatar {
     d.subVectors(t, h);
     const len = THREE.MathUtils.clamp(d.length(), Math.abs(a - b) + 1, (a + b) * 0.998);
     d.normalize(); t.copy(h).addScaledVector(d, len);
-    n.subVectors(k, h); n.addScaledVector(d, -n.dot(d));
+    if (open) n.set(side === 'Left' ? open : -open, 1, 0); else n.subVectors(k, h);
+    n.addScaledVector(d, -n.dot(d));
     if (n.lengthSq() < 1) n.set(0, 1, 0).addScaledVector(d, -d.y); // pierna recta: la rodilla dobla hacia delante
     n.normalize();
     const c = THREE.MathUtils.clamp((a * a + len * len - b * b) / (2 * a * len), -1, 1);
@@ -607,11 +608,11 @@ export class Avatar {
   /** Flexiona las piernas sin mover los pies del sitio y echa el tronco hacia delante, para llegar a algo que está en el suelo. */
   private crouch(k: number) {
     if (k <= 0.001) return;
-    const drop = this.body.legLen / this.armature.scale.x * 0.42 * k, hips = this.bones.mixamorigHips, back = drop * 0.45;
+    const drop = this.body.legLen / this.armature.scale.x * 0.5 * k, hips = this.bones.mixamorigHips, back = drop * 0.3;
     hips.position.z += drop; hips.position.y -= back;
-    this.plant('Left', drop, 0, 0, back); this.plant('Right', drop, 0, 0, back);
-    this.swing('mixamorigSpine', 0.5 * k); this.swing('mixamorigSpine1', 0.3 * k); this.swing('mixamorigSpine2', 0.1 * k);
-    this.swing('mixamorigNeck', -0.35 * k);
+    this.plant('Left', drop, 0, 0, back, 0, 0.45); this.plant('Right', drop, 0, 0, back, 0, 0.45);
+    this.swing('mixamorigSpine', 0.55 * k); this.swing('mixamorigSpine1', 0.35 * k); this.swing('mixamorigSpine2', 0.2 * k);
+    this.swing('mixamorigNeck', -0.45 * k);
   }
 
   private hipAvg = NaN;
@@ -626,7 +627,16 @@ export class Avatar {
     h.pose((hip - this.hipAvg) * this.armature.scale.x);
     this.grip ??= new Grip(this.bones, (n) => this.bindLocal(n));
     this.armature.updateWorldMatrix(true, false);
-    this.grip.apply(h, this.armature, [...this.slots.values()].flatMap((g) => g.children as THREE.SkinnedMesh[]));
+    const meshes = [...this.slots.values()].flatMap((g) => g.children as THREE.SkinnedMesh[]);
+    // lo que falte para llegar lo pone la espalda, no los brazos estirados: los personajes de brazos cortos se inclinan más
+    for (let i = 0, lean = 0; i < 6 && h.weight > 0 && lean < 0.8; i++) {
+      const miss = this.grip.missing(h, this.armature, meshes) + 1;
+      if (miss <= 0) break;
+      const more = Math.min(0.3, miss * 0.022);
+      lean += more;
+      this.swing('mixamorigSpine', more * 0.5 * h.weight); this.swing('mixamorigSpine1', more * 0.5 * h.weight); this.swing('mixamorigNeck', -more * 0.4 * h.weight);
+    }
+    this.grip.apply(h, this.armature, meshes);
   }
 
   /** Los paños de la falda siguen a los muslos: cada mitad a su pierna y algo a la otra, para que la tela no se parta. */

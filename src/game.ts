@@ -199,7 +199,7 @@ runes.onUnlock = () => puzzles.unlock();
 }
 
 // invitados por QR: con el móvil de mando o jugando en su pantalla; si esta pantalla entró por un QR, es la del invitado
-const coop = joinCode() ? new CoopGuest(scene, player, input) : new Coop(scene, obstacles, player, input);
+const coop = joinCode() ? new CoopGuest(scene, player, input) : new Coop(scene, obstacles, player, input, runes.world);
 const post = gfx.createPost(scene, camera, q);
 post.setSun(dawn.sunDir);
 // tormenta con lluvia, charcos y rayos. Solo WebGL: sus shaders no tienen versión para el motor WebGPU experimental
