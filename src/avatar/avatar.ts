@@ -382,7 +382,9 @@ export class Avatar {
     else {
       const a = this.acts.get(name);
       if (!a) return;
-      a.reset(); a.time = from; a.play();
+      // un bucle que aún se está desvaneciendo (p. ej. volver a Idle al instante) sigue donde iba: reiniciarlo haría saltar la pose
+      if (ONCE.includes(name as Clip) || (this.mix.get(name) ?? 0) < 0.05) { a.reset(); a.time = from; }
+      a.play();
     }
     if (!this.mix.has(name)) this.mix.set(name, this.mix.size ? 0 : 1);
     this.curName = name;
@@ -401,7 +403,10 @@ export class Avatar {
     this.gait += (want - this.gait) * (1 - Math.exp(-12 * dt));
     const i = this.gait > 1 ? 1 : 0, f = this.gait - i;
     const len = THREE.MathUtils.lerp(GAIT[i].stride, GAIT[i + 1].stride, f) * leg;
-    this.phase = (this.phase + dt * THREE.MathUtils.clamp(v / len, 0.35, 2.2)) % 1;
+    // la cadencia sale de la velocidad real para que el pie apoyado no resbale. Solo mientras se anda de verdad hay un mínimo
+    // (para que un paso muy lento no parezca a cámara lenta); al frenar, la zancada se para con el cuerpo y el pie queda plantado
+    const lo = this.curName === 'Gait' ? 0.35 : 0;
+    this.phase = (this.phase + dt * THREE.MathUtils.clamp(v / len, lo, 3.2)) % 1;
   }
 
   /** Reparte los pesos entre los clips y avanza el mezclador. */
@@ -452,7 +457,8 @@ export class Avatar {
     if (m.swimming) { want = k > 0.12 ? 'Swim' : 'SwimIdle'; rate = 0.7 + k * 0.6; }
     else if (m.crouch) { want = k > 0.06 ? 'CrouchWalk' : 'CrouchIdle'; if (k > 0.06) rate = THREE.MathUtils.clamp(v / (CROUCH_STRIDE * leg), 0.6, 2.6); }
     else want = k < 0.06 ? 'Idle' : 'Gait';
-    this.play(want, want === 'Idle' ? 0.3 : 0.2);
+    // al arrancar, la pose de reposo se quita deprisa: mientras pesa, sus pies quietos se arrastran con el cuerpo
+    this.play(want, want === 'Idle' ? 0.3 : 0.12);
     if (want !== 'Gait') this.acts.get(want)!.timeScale = rate;
   }
 
