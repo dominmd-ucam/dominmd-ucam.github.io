@@ -5,7 +5,7 @@ import { BODY_DEFAULT, BODY_FIELDS, cleanBody, type BodyShape } from './body';
  * mismo esqueleto que el avatar por piezas. Cada vértice lleva el número de su zona, así que los colores se eligen en el editor.
  */
 export type Age = 'adult' | 'girl' | 'child';
-export const AGES: Age[] = ['adult', 'girl', 'child'];
+const AGES: Age[] = ['adult', 'girl', 'child'];
 
 /** Altura (m) de la coronilla y del tobillo de cada uno en el diseño: 5,5, 6 y 4,5 cabezas. */
 export const HERO_BUILD: Record<Age, { tall: number; ankle: number }> = {

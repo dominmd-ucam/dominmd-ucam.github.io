@@ -27,7 +27,7 @@ export function nameTag(text: string, color: string): THREE.Sprite {
 }
 
 /** Avatar recibido por la red: se rehace con valores conocidos (nada de lo que llegue se usa tal cual). */
-export function cleanLook(raw: unknown): AvatarConfig | null {
+function cleanLook(raw: unknown): AvatarConfig | null {
   const r = raw as Partial<AvatarConfig> | null;
   if (!r || typeof r !== 'object' || typeof r.parts !== 'object' || typeof r.colors !== 'object' || !r.parts || !r.colors) return null;
   const cfg = defaultConfig();

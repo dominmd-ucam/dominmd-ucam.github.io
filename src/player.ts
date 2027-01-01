@@ -10,7 +10,7 @@ import { PlayerSim, type SimWorld } from './sim/player';
 export type Controls = Pick<Input, 'move' | 'yaw' | 'crouch' | 'sprint' | 'roll' | 'jump'>;
 
 /** El mundo real para las reglas (src/sim): terreno, muelle, cueva, olas y obstáculos. */
-export function simWorld(obstacles: Obstacle[]): SimWorld {
+function simWorld(obstacles: Obstacle[]): SimWorld {
   return {
     height: heightAt, onDock, dockY: DOCK.y, caveFloor, caveDepth: (x, z) => caveLocal(x, z)[0], caveNotch: CAVE.notch,
     wave: waveHeight, obstacles,

@@ -4,6 +4,7 @@
  * El juego lo avanza a paso fijo (ver `FixedStep`), así el salto, la gravedad y los choques dan lo mismo a 30, 60 o 144 fps,
  * y se puede probar en Node sin navegador (test-unit/). La vista (src/player.ts) solo lee el estado y lo dibuja interpolado.
  */
+import { isClear, slide, type Obstacle } from '../collide.ts'; // con extensión: Node lo carga tal cual en las pruebas
 
 /** Lo que las reglas necesitan saber del mundo: el juego le pasa las funciones del terreno; las pruebas, un mundo de mentira. */
 export interface SimWorld {
@@ -16,7 +17,7 @@ export interface SimWorld {
   caveDepth(x: number, z: number): number;
   caveNotch: number;
   wave(x: number, z: number, t: number): number;
-  obstacles: readonly { x: number; z: number; r: number }[];
+  obstacles: readonly Obstacle[];
 }
 
 /** Entrada que leen las reglas. `jump` y `roll` son pulsaciones: se ponen a false cuando un paso las consume. */
@@ -29,17 +30,17 @@ export interface SimControls {
   jump: boolean;
 }
 
-export const MAX_DEPTH = -3.4;  // límite de profundidad a nado
-export const SWIM_FROM = -0.55; // por debajo de esto, nada en vez de andar
-export const LIMIT = 125;       // borde del mundo
-export const SPRINT = 1.45;     // multiplicador de velocidad al esprintar
-export const CROUCH = 0.38;     // y al ir agachado
-export const JUMP_V = 7.2, GRAVITY = 22; // salto de ~1,2 m
-export const ROLL_T = 0.75, ROLL_V = 9;   // voltereta: duración y velocidad
-export const JUMP_BUFFER = 0.12; // si pulsas saltar un poco antes de tocar el suelo, el salto se guarda y sale al aterrizar
-export const COYOTE = 0.1;       // tras caminar por un borde aún puedes saltar durante este tiempo
-export const LEDGE = 0.7;        // desnivel (m) a partir del cual se deja de pegar al suelo y se cae
-export const BODY_R = 0.35;      // radio del jugador contra los obstáculos
+const MAX_DEPTH = -3.4;  // límite de profundidad a nado
+const SWIM_FROM = -0.55; // por debajo de esto, nada en vez de andar
+const LIMIT = 125;       // borde del mundo
+const SPRINT = 1.45;     // multiplicador de velocidad al esprintar
+const CROUCH = 0.38;     // y al ir agachado
+const JUMP_V = 7.2, GRAVITY = 22; // salto de ~1,2 m
+const ROLL_T = 0.75, ROLL_V = 9;   // voltereta: duración y velocidad
+const JUMP_BUFFER = 0.12; // si pulsas saltar un poco antes de tocar el suelo, el salto se guarda y sale al aterrizar
+const COYOTE = 0.1;       // tras caminar por un borde aún puedes saltar durante este tiempo
+const LEDGE = 0.7;        // desnivel (m) a partir del cual se deja de pegar al suelo y se cae
+const BODY_R = 0.35;      // radio del jugador contra los obstáculos
 
 export class PlayerSim {
   x: number; y: number; z: number;
@@ -81,12 +82,12 @@ export class PlayerSim {
   get rolling() { return this.rollT > 0; }
   get horizontalSpeed() { return Math.hypot(this.vx, this.vz); }
 
-  private free(nx: number, nz: number): boolean {
+  /** sitios a los que no se puede ir (borde del mundo, paredes de la cueva, agua honda); los objetos los resuelve slide() */
+  private allowed(nx: number, nz: number): boolean {
     const w = this.world;
     if (Math.hypot(nx, nz) > LIMIT) return false;
     if (this.inCave && w.caveDepth(nx, nz) > w.caveNotch - 0.6 && Number.isNaN(w.caveFloor(nx, nz, 0.35))) return false;
     if (!w.onDock(nx, nz) && w.height(nx, nz) < MAX_DEPTH) return false;
-    for (const o of w.obstacles) if (Math.hypot(nx - o.x, nz - o.z) < o.r + BODY_R) return false;
     return true;
   }
 
@@ -118,10 +119,12 @@ export class PlayerSim {
     // dentro de la cueva se camina por su suelo (por debajo de la meseta) y no se puede salir por las paredes
     const cf = w.caveFloor(this.x, this.z);
     this.inCave = !Number.isNaN(cf) && this.y < cf + 1.5;
-    const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt;
-    if (this.free(nx, nz)) { this.x = nx; this.z = nz; }
-    else if (this.free(nx, this.z)) { this.x = nx; this.vz = 0; }
-    else if (this.free(this.x, nz)) { this.z = nz; this.vx = 0; }
+    const c = slide(this.x, this.z, this.vx, this.vz, dt, w.obstacles, BODY_R);
+    this.vx = c.vx; this.vz = c.vz;
+    const clear = (x: number, z: number) => isClear(w.obstacles, x, z, BODY_R - 0.02);
+    if (this.allowed(c.x, c.z)) { this.x = c.x; this.z = c.z; }
+    else if (this.allowed(c.x, this.z) && clear(c.x, this.z)) { this.x = c.x; this.vz = 0; }
+    else if (this.allowed(this.x, c.z) && clear(this.x, c.z)) { this.z = c.z; this.vx = 0; }
     else { this.vx = 0; this.vz = 0; }
 
     const cave = this.inCave ? w.caveFloor(this.x, this.z) : NaN;
