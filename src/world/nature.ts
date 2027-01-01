@@ -398,7 +398,7 @@ function placeProps(obstacles: Obstacle[]): Prop[] {
     }
     if (!best) continue;
     out.push(best);
-    if (long) for (const k of [-2.4, 0, 2.4]) obstacles.push({ x: best.x + Math.sin(best.rot) * k, z: best.z + Math.cos(best.rot) * k, r: 0.7 });
+    if (long) for (const k of [-2.4, -1.2, 0, 1.2, 2.4]) obstacles.push({ x: best.x + Math.sin(best.rot) * k, z: best.z + Math.cos(best.rot) * k, r: 0.7 });
     else obstacles.push({ x: best.x, z: best.z, r: size * 0.36 });
   }
   return out;

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { heightAt, islandRadius } from './terrain';
 import { batchStatic } from './batch';
 
-export interface Obstacle { x: number; z: number; r: number }
+import type { Obstacle } from '../collide';
+export type { Obstacle };
 
 const std = (color: string, o: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...o });

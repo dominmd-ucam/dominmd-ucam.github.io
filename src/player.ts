@@ -3,6 +3,7 @@ import { heightAt, onDock, DOCK, caveFloor, caveLocal, CAVE } from './world/terr
 import { waveHeight } from './world/water';
 import type { Obstacle } from './world/props';
 import type { Input } from './input';
+import { isClear, slide } from './collide';
 import { FULL_SPEED, type Avatar, type Motion } from './avatar/avatar';
 
 /** Lo que el jugador lee de la entrada: el teclado del PC o un mando remoto (src/coop). */
@@ -12,6 +13,7 @@ const SPEED = FULL_SPEED;
 const MAX_DEPTH = -3.4;  // límite de profundidad a nado
 const SWIM_FROM = -0.55; // por debajo de esto, nada en vez de andar
 const LIMIT = 125;       // borde del mundo
+const RADIUS = 0.35;     // radio del personaje para los choques
 const SPRINT = 1.45;     // multiplicador de velocidad al esprintar
 const CROUCH = 0.38;     // y al ir agachado
 const JUMP_V = 7.2, GRAVITY = 22; // salto de ~1,2 m
@@ -120,19 +122,17 @@ export class Player {
     // dentro de la cueva se camina por su suelo (por debajo de la meseta) y no se puede salir por las paredes
     const cf = caveFloor(p.x, p.z);
     this.inCave = !Number.isNaN(cf) && p.y < cf + 1.5;
-    const tryMove = (nx: number, nz: number) => {
+    // sitios a los que no se puede ir (borde del mundo, paredes de la cueva, agua honda); los objetos los resuelve slide()
+    const allowed = (nx: number, nz: number) => {
       if (Math.hypot(nx, nz) > LIMIT) return false;
       if (this.inCave && caveLocal(nx, nz)[0] > CAVE.notch - 0.6 && Number.isNaN(caveFloor(nx, nz, 0.35))) return false;
-      if (!onDock(nx, nz) && heightAt(nx, nz) < MAX_DEPTH) return false;
-      for (const o of this.obstacles) {
-        if (Math.hypot(nx - o.x, nz - o.z) < o.r + 0.35) return false;
-      }
-      return true;
+      return onDock(nx, nz) || heightAt(nx, nz) >= MAX_DEPTH;
     };
-    const nx = p.x + this.vel.x * dt, nz = p.z + this.vel.y * dt;
-    if (tryMove(nx, nz)) { p.x = nx; p.z = nz; }
-    else if (tryMove(nx, p.z)) { p.x = nx; this.vel.y = 0; }
-    else if (tryMove(p.x, nz)) { p.z = nz; this.vel.x = 0; }
+    const c = slide(p.x, p.z, this.vel.x, this.vel.y, dt, this.obstacles, RADIUS);
+    this.vel.set(c.vx, c.vz);
+    if (allowed(c.x, c.z)) { p.x = c.x; p.z = c.z; }
+    else if (allowed(c.x, p.z) && isClear(this.obstacles, c.x, p.z, RADIUS - 0.02)) { p.x = c.x; this.vel.y = 0; }
+    else if (allowed(p.x, c.z) && isClear(this.obstacles, p.x, c.z, RADIUS - 0.02)) { p.z = c.z; this.vel.x = 0; }
     else this.vel.set(0, 0);
 
     const cave = this.inCave ? caveFloor(p.x, p.z) : NaN;
