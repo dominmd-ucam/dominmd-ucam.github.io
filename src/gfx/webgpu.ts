@@ -8,12 +8,14 @@ import type { Post } from '../post';
 import type { Quality } from '../quality';
 import { ENV_SKY } from '../world/dawn';
 import { installIslandMaterials, noise2 } from './tsl';
+import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from '../grade';
+import { GlowSet } from '../glow';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- ver tsl.ts: la aritmética de nodos va sin tipar */
 type N = any;
 const {
   Fn, If, Loop, pass, rtt, step, uniform, uv, vec2, vec3, vec4, float, mix, max, clamp, pow, length, dot, atan, fract, smoothstep, select, distance,
-  screenCoordinate, perspectiveDepthToViewZ, toneMapping, renderOutput,
+  screenCoordinate, perspectiveDepthToViewZ, renderOutput, texture3D, uniformArray, log, sqrt,
 } = TSL as any;
 
 /**
@@ -102,7 +104,8 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     const d = depth.sample(p).r;
     const invZ = (o: N) => perspectiveDepthToViewZ(depth.sample(p.add(o)).r, uNear, uFar).negate().reciprocal();
     const w0 = perspectiveDepthToViewZ(d, uNear, uFar).negate().reciprocal();
-    const ox = vec2(uTexel.x, 0), oy = vec2(0, uTexel.y);
+    const th = max(1, uTexel.y.reciprocal().div(900)); // grosor aparente constante (ver post.ts)
+    const ox = vec2(uTexel.x.mul(th), 0), oy = vec2(0, uTexel.y.mul(th));
     const lx = w0.mul(2).sub(invZ(ox)).sub(invZ(ox.negate()));
     const ly = w0.mul(2).sub(invZ(oy)).sub(invZ(oy.negate()));
     const edge = smoothstep(0.04, 0.12, max(lx, ly).div(w0)).mul(float(1).sub(smoothstep(30, 75, w0.reciprocal())));
@@ -140,18 +143,43 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     });
     return out;
   })();
-  const lit = q.mobile ? inked : inked.add(rays);
+  // halo volumétrico de las luces pequeñas (GlowEffect de post.ts): integral exacta, cortada en la profundidad
+  const halos = new GlowSet(q.mobile ? 4 : 8);
+  const uTan = uniform(halos.tan), uCount = uniform(0);
+  const gPos = uniformArray(halos.pos, 'vec4'), gColor = uniformArray(halos.color, 'vec3');
+  const halo = Fn(() => {
+    const sum = vec3(0).toVar();
+    If(uCount.greaterThan(0), () => {
+      const ndc = uv().mul(2).sub(1);
+      const ray = vec3(ndc.x.mul(uTan.x), ndc.y.negate().mul(uTan.y), -1); // la v crece hacia abajo
+      const len = length(ray), rd = ray.div(len);
+      const far = perspectiveDepthToViewZ(depth.sample(uv()).r, uNear, uFar).negate().mul(len);
+      for (let i = 0; i < halos.max; i++) {
+        const g = gPos.element(i), along = dot(g.xyz, rd), h2 = max(dot(g.xyz, g.xyz).sub(along.mul(along)), 0);
+        const h = sqrt(h2.add(0.01));
+        const a = atan(far.sub(along).div(h)).add(atan(along.div(h))).div(h);
+        const w = clamp(float(1).sub(sqrt(h2).div(g.w)), 0, 1);
+        sum.addAssign(gColor.element(i).mul(a.mul(w).mul(w))); // las apagadas tienen color 0
+      }
+    });
+    return sum;
+  })();
+  const lit = (q.mobile ? inked : inked.add(rays)).add(halo);
   const exposed = lit.mul(uExposure);
   // como en postprocessing: el bloom mide el umbral sobre la escena sin exposición y se suma al color ya expuesto.
   // La intensidad de BloomNode no equivale a la de postprocessing: 0,18 da el mismo halo que 0,4 allí (comparado en capturas)
-  const glow = bloom(vec4(lit, 1), 0.18, 0.7, 1.15) as N;
-  glow.smoothWidth.value = 0.25;
+  // Solo lo que emite luz: el umbral va por el canal más alto (ver emissiveBloom en post.ts), así que se recorta antes de BloomNode
+  const bright = Fn(() => {
+    const c = lit.toVar(), l = max(max(c.r.mul(0.55), c.g.mul(0.9)), c.b);
+    return vec4(c.mul(clamp(float(6).div(max(l, 1e-4)), 0, 1)).mul(smoothstep(2.4, 3.3, l)), 1);
+  })();
+  const glow = bloom(bright, 0.25, 0.72, 0) as N;
+  glow.smoothWidth.value = 0.001;
+  // gradación en un LUT 3D (GradeEffect de post.ts): el mismo que usa WebGL
+  const lutA = bakeGrade(DAWN_GRADE), lutB = bakeGrade(DAWN_GRADE), uMood = uniform(0);
   const graded = Fn(() => {
-    let c: N = toneMapping(THREE.ACESFilmicToneMapping, float(1), exposed.add(glow.rgb)).rgb;
-    // saturación +0,16 y contraste +0,08 con las fórmulas de la librería postprocessing
-    const avg = c.r.add(c.g).add(c.b).div(3);
-    c = c.add(vec3(avg).sub(c).mul(1 - 1 / (1.001 - 0.16))).min(1);
-    c = c.sub(0.5).div(1 - 0.08).add(0.5);
+    const v = clamp(log(max(exposed.add(glow.rgb), 0).mul(LOGC.a).add(LOGC.b)).mul(LOGC.c * Math.LOG10E).add(LOGC.d), 0, 1).mul((LUT_SIZE - 1) / LUT_SIZE).add(0.5 / LUT_SIZE).toVar();
+    let c: N = pow(mix(texture3D(lutA, v, 0).rgb, texture3D(lutB, v, 0).rgb, uMood), vec3(2.2));
     const off = 0.35, dark = 0.28;
     c = c.mul(smoothstep(0.8, off * 0.799, distance(uv(), vec2(0.5)).mul(dark + off)));
     return renderOutput(vec4(c, 1), THREE.NoToneMapping, THREE.SRGBColorSpace);
@@ -159,6 +187,7 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
   // en móvil la densidad de píxeles ya disimula los dientes de sierra (igual que en WebGL)
   pipeline.outputNode = q.mobile ? graded : smaa(graded);
 
+  let moodGrade: Grade | null = null;
   let enabled = true, expo = 0.5, sunDir: THREE.Vector3 | null = null;
   const size = new THREE.Vector2(), clip = new THREE.Vector4(), vp = new THREE.Matrix4();
   /** dónde cae el sol en pantalla y cuánto se ve: igual que GodRaysEffect.sunOnScreen */
@@ -175,6 +204,7 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     render: (dt) => {
       if (enabled) {
         uVisible.value = sunOnScreen(); uTime.value += dt;
+        halos.update(camera); uCount.value = halos.active;
         mask.autoUpdate = !q.mobile && uVisible.value > 0; // sin sol en pantalla no hace falta la máscara
         renderer.toneMapping = THREE.NoToneMapping; pipeline.render();
       }
@@ -188,5 +218,10 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     setExposure: (v) => { expo = v; uExposure.value = v; },
     setEnabled: (on) => { enabled = on; },
     setSun: (dir) => { sunDir = dir; },
+    setGrade: (g) => { bakeGrade(g, lutA); },
+    setMood: (g, k) => {
+      if (g && g !== moodGrade) { bakeGrade(g, lutB); moodGrade = g; }
+      uMood.value = moodGrade ? k : 0;
+    },
   };
 }

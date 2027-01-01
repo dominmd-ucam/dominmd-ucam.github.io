@@ -69,16 +69,15 @@ class Streak {
 }
 
 /**
- * Postprocesado de la tormenta: va en su propio pase, justo después de la escena, y solo existe mientras llueve. Cuatro partes que se
- * pueden apagar por separado (`refraction`, `reflections`, `dayForNight`, `streak`):
+ * Postprocesado de la tormenta: va en su propio pase, justo después de la escena, y solo existe mientras llueve. Tres partes que se
+ * pueden apagar por separado (`refraction`, `reflections`, `streak`):
  *  - gotas en la lente, que refractan: cada una muestra la escena del revés, como las de verdad (MotoGP, Shawn Hargreaves);
  *  - charcos: Fresnel entre el fondo refractado y un reflejo por raymarching en pantalla; si el rayo no choca con nada, refleja las nubes;
- *  - noche americana ("day for night"): con poca luz el ojo pierde el color y vira al azul. Visión escotópica de Jensen y otros (2000);
- *    lo que brilla de verdad (faro, ventanas, rayo) conserva su color;
  *  - bloom anamórfico.
+ * La noche americana va en la gradación de color (STORM_GRADE en src/grade.ts): así todo el color se decide en un solo sitio.
  */
 export class StormEffect extends Effect {
-  refraction = 1; reflections = 1; dayForNight = 1; streak = 1;
+  refraction = 1; reflections = 1; streak = 1;
   private readonly streakFx: Streak;
   private readonly vp = new THREE.Matrix4();
   private readonly inv = new THREE.Matrix4();
@@ -89,8 +88,7 @@ export class StormEffect extends Effect {
       uniform mat4 uVP, uInvVP;
       uniform vec3 uCam;
       uniform vec4 uWet, uWet2;
-      uniform vec4 uParts;       // refracción, reflejos, noche americana, raya anamórfica
-      uniform float uExpo;
+      uniform vec3 uParts;       // refracción, reflejos, raya anamórfica
       uniform sampler2D uStreak;
       ${SKY_GLSL}
       ${HASH_GLSL}
@@ -169,27 +167,15 @@ export class StormEffect extends Effect {
           F = clamp(F * 1.5 + 0.07, 0.0, 1.0);                  // algo por encima de lo físico: con la cámara alta casi no reflejaría
           c = mix(c, mix(ground, refl, F), min(puddle, 1.0) * uParts.y);
         }
-        // noche americana
-        if (uParts.z > 0.0) {
-          vec3 xyz = mat3(0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505) * max(c, 0.0);
-          float V = xyz.y * max(1.33 * (1.0 + (xyz.y + xyz.z) / max(xyz.x, 1e-4)) - 1.68, 0.0);   // luminancia escotópica
-          float lg = log2(max(xyz.y * uExpo, 1e-5)) * 0.30103;
-          float s = smoothstep(-1.9, -0.25, lg);                 // 0 = solo bastones, 1 = color pleno
-          float Y = mix(0.4468 * V, xyz.y, s);
-          // gris azulado de la visión nocturna (cromaticidad 0,25 0,25) en RGB lineal con luminancia 1
-          vec3 night = Y * vec3(0.8, 0.98, 1.78);
-          vec3 graded = mix(night, c, s) * mix(0.86, 1.0, smoothstep(-0.5, 0.3, lg));          // y subexpuesta
-          c = mix(c, graded, uParts.z);
-        }
         if (lens > 0.5) c *= 1.04;
-        if (uParts.w > 0.0) c += texture2D(uStreak, vUv).rgb * vec3(0.42, 0.62, 1.0) * uParts.w;
+        if (uParts.z > 0.0) c += texture2D(uStreak, vUv).rgb * vec3(0.42, 0.62, 1.0) * uParts.z;
         outputColor = vec4(c, lens > 0.5 ? 0.0 : min(inputColor.a, 1.0)); // sin contornos dentro de las gotas
       }`, {
       blendFunction: BlendFunction.SRC, attributes: EffectAttribute.DEPTH,
       uniforms: new Map<string, THREE.Uniform>([
         ['uVP', new THREE.Uniform(new THREE.Matrix4())], ['uInvVP', new THREE.Uniform(new THREE.Matrix4())], ['uCam', new THREE.Uniform(new THREE.Vector3())],
-        ['uWet', new THREE.Uniform(wetA)], ['uWet2', new THREE.Uniform(wetB)], ['uParts', new THREE.Uniform(new THREE.Vector4())],
-        ['uExpo', new THREE.Uniform(0.5)], ['uStreak', new THREE.Uniform(null)],
+        ['uWet', new THREE.Uniform(wetA)], ['uWet2', new THREE.Uniform(wetB)], ['uParts', new THREE.Uniform(new THREE.Vector3())],
+        ['uStreak', new THREE.Uniform(null)],
         ...Object.entries(sky) as [string, THREE.Uniform][],
       ]),
     });
@@ -198,11 +184,10 @@ export class StormEffect extends Effect {
   }
 
   /** k: fuerza de la tormenta; rain: lluvia sobre la lente; flash: relámpago. */
-  set(k: number, lensRain: number, flash: number, exposure: number) {
+  set(k: number, lensRain: number, flash: number) {
     // en móvil la raya solo se calcula mientras hay relámpago: son varios pases más
     const streak = this.streak * (this.mobile && flash < 0.02 ? 0 : k) * 2.4;
-    this.get<THREE.Vector4>('uParts').value.set(this.refraction * lensRain, this.reflections, this.dayForNight * k, streak);
-    this.get('uExpo').value = exposure;
+    this.get<THREE.Vector3>('uParts').value.set(this.refraction * lensRain, this.reflections, streak);
   }
 
   setSize(w: number, h: number) { this.streakFx.setSize(w, h); }
@@ -213,7 +198,7 @@ export class StormEffect extends Effect {
     this.inv.copy(this.vp).invert();
     this.get<THREE.Matrix4>('uVP').value.copy(this.vp); this.get<THREE.Matrix4>('uInvVP').value.copy(this.inv);
     this.get<THREE.Vector3>('uCam').value.copy(c.position);
-    if (this.get<THREE.Vector4>('uParts').value.w > 0) this.streakFx.render(renderer, input);
+    if (this.get<THREE.Vector3>('uParts').value.z > 0) this.streakFx.render(renderer, input);
   }
 
   dispose() { this.streakFx.dispose(); super.dispose(); }

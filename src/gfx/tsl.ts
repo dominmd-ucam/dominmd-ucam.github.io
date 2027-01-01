@@ -404,6 +404,11 @@ class ToonLighting extends THREE.PhysicalLightingModel {
       const rim = smoothstep(0.55, 0.65, rimV).mul(smoothstep(-0.2, 0.25, dot(normalView, lightDirection)));
       reflectedLight.directDiffuse.addAssign(lightColor.mul(diffuseContribution).mul(rim).mul(0.7));
     }
+    // dispersión interna de las hojas (TOON_SSS en toon.ts). Aquí la luz llega ya con su sombra, así que sale algo más tenue
+    if ('TOON_SSS' in (mat.defines ?? {})) {
+      const back = pow(clamp(dot(positionViewDirection, lightDirection.add(normalView.mul(0.35)).normalize().negate()), 0, 1), 4);
+      reflectedLight.directDiffuse.addAssign(lightColor.mul(diffuseContribution).mul(vec3(1.1, 1.1, 0.5)).mul(back).mul(0.35));
+    }
   }
 }
 
