@@ -14,6 +14,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'islet', title: 'Robinson', desc: 'Llega nadando al islote', xp: 40, icon: 'wave' },
   { id: 'echo', title: 'Buen oído', desc: 'Resuelve las losas del eco de la meseta este', xp: 40, icon: 'star' },
   { id: 'totems', title: 'Lector de runas', desc: 'Alinea los tótems del sol de la meseta oeste', xp: 40, icon: 'key' },
+  { id: 'stones', title: 'Brazos de piedra', desc: 'Lleva las tres piedras rúnicas a sus losas', xp: 40, icon: 'compass' },
   { id: 'treasure', title: 'Tesoro de la isla', desc: 'Abre el cofre de la playa', xp: 60, icon: 'key' },
 ];
 

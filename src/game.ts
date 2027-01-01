@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { buildTerrain, heightAt, islandRadius, HILL, ISLET, DOCK, dockStart, onDock, caveFloor, caveLocal, CAVE, PLOTS, PLATEAUS, CHEST } from './world/terrain';
 import { buildZones } from './world/zones';
 import { Puzzles } from './world/puzzles';
+import { Runes } from './world/runes';
+import { Carrier } from './world/carry';
 import { Quests, QuestStore, type QuestDef } from './quests';
 import { t as tl, tr } from './i18n';
 import { Robot } from './world/robot';
@@ -98,6 +100,7 @@ obstacles.push(...village.obstacles);
 obstacles.push(...buildZones(scene, q.tier).obstacles); // parcelas, cofre, vallas y el interior de la cueva
 const questStore = new QuestStore();
 const puzzles = new Puzzles(scene, obstacles, questStore.puzzles, () => questStore.save()); // losas, tótems, tablilla y cofre
+const runes = new Runes(scene, obstacles, questStore.puzzles, () => questStore.save()); // piedras rúnicas, caja y llave: lo que se lleva en brazos
 const interactables = new Interactables(scene, obstacles, q.tier); // antes que los árboles: así no se plantan encima
 const nature = buildNature(scene, obstacles, q.tier, q.mobile, q.density, q.view); // MegaKit + Sketchfab: árboles por biomas, claros, caminos de piedra
 batchStatic(staticWorld, 22); // por celdas de 22 m: la cámara descarta las zonas que no se ven
@@ -140,6 +143,7 @@ achievements.onUnlock = (a) => toasts.show(a);
 ui.setCounter(achievements.opened.size);
 ui.setTotal(interactables.stations.length);
 const player = new Player(obstacles, [6, 12]);
+const carrier = player.carrier = new Carrier(runes.world, player);
 // despegue y aterrizaje: polvo y golpecito suave (el polvo se apaga con EFECTOS; el sonido, con SONIDO)
 player.onJump = (x, y, z) => { if (settings.value.effects && !(storm && storm.wetness > 0.3)) dust.puff(x, y, z, 0.2); };
 player.onLand = (x, y, z, power) => {
@@ -152,6 +156,7 @@ scene.add(player.group);
 /* ---------- misiones secundarias ---------- */
 const v3 = (x: number, z: number, dy = 0) => new THREE.Vector3(x, heightAt(x, z) + dy, z);
 const projectPlots = PLOTS.filter((p) => p.kind === 'project');
+const questAt = new THREE.Vector3();
 const plotsLeft = () => projectPlots.filter((p) => !questStore.visited.has(p.id));
 const QUESTS: QuestDef[] = [
   { id: 'misu', title: tl('Saluda a Misu', 'Say hi to Misu'), goal: () => tl('La gata guía te espera junto al camino de entrada', 'The guide cat is waiting by the entrance path'),
@@ -171,8 +176,10 @@ const QUESTS: QuestDef[] = [
     target: () => v3(PLATEAUS[1].x, PLATEAUS[1].z), done: () => questStore.puzzles.west },
   { id: 'echo', title: tl('Las losas del eco', 'The echo slabs'), goal: () => tl('En la meseta este: pisa las losas en el orden en que brilla el cristal', 'On the east plateau: step on the slabs in the order the crystal glows'),
     target: () => v3(PLATEAUS[0].x, PLATEAUS[0].z), done: () => questStore.puzzles.east },
-  { id: 'chest', title: tl('El cofre de la playa', 'The beach chest'), goal: () => tl(`Con las dos runas encendidas (${puzzles.solvedRunes}/2), ábrelo`, `With both runes lit (${puzzles.solvedRunes}/2), open it`),
-    target: () => v3(CHEST.x, CHEST.z), done: () => questStore.puzzles.chest },
+  { id: 'stones', title: tl('Las piedras rúnicas', 'The rune stones'), goal: () => tl(`En la meseta del sur, encima de la cueva: lleva cada piedra a la losa de su símbolo · ${runes.placed.filter((s, i) => s === i).length}/3`, `On the south plateau, above the cave: carry each stone to the slab with its symbol · ${runes.placed.filter((s, i) => s === i).length}/3`),
+    target: () => runes.target(questAt), done: () => questStore.puzzles.stones },
+  { id: 'chest', title: tl('El cofre de la playa', 'The beach chest'), goal: () => tl(`Con las dos runas encendidas (${puzzles.solvedRunes}/2), llévale la llave de la meseta del sur`, `With both runes lit (${puzzles.solvedRunes}/2), bring it the key from the south plateau`),
+    target: () => questStore.puzzles.stones && !runes.keyHeld ? runes.target(questAt) : v3(CHEST.x, CHEST.z), done: () => questStore.puzzles.chest },
 ];
 const quests = new Quests(scene, QUESTS, questStore);
 quests.onComplete = (qd) => toasts.show({ title: qd.title, desc: tl('Misión completada', 'Quest complete'), xp: 0, icon: 'compass' }, tl('Misión', 'Quest'));
@@ -182,6 +189,14 @@ puzzles.onSolve = (id) => {
   else if (id === 'west') { achievements.unlock('totems'); toasts.note(tl('Tótems del sol', 'Sun totems'), tl('Los tótems brillan alineados y la runa turquesa del cofre de la playa se enciende.', 'The totems glow in line and the teal rune on the beach chest lights up.')); }
   else { achievements.unlock('treasure'); toasts.note(tl('¡Tesoro!', 'Treasure!'), tl('Dentro hay una gema y una nota: «Gracias por explorar la isla hasta el último rincón. Si te ha gustado, échale un vistazo a mis proyectos o escríbeme. — Domin»', 'Inside there is a gem and a note: "Thanks for exploring every corner of the island. If you liked it, have a look at my projects or drop me a line. — Domin"')); }
 };
+
+runes.world.onNote = puzzles.onNote;
+runes.onSolve = () => { achievements.unlock('stones'); toasts.note(tl('Las piedras rúnicas', 'The rune stones'), tl('Las tres losas brillan y aparece una llave dorada. Cógela y llévala al cofre de la playa.', 'The three slabs glow and a golden key appears. Pick it up and take it to the beach chest.')); };
+runes.onUnlock = () => puzzles.unlock();
+{
+  const check = runes.world.onRest;
+  runes.world.onRest = (o, slab) => { audio.land(0.5); if (settings.value.effects && !slab) dust.puff(o.x, o.y, o.z, 0.25); check(o, slab); };
+}
 
 // invitados por QR: con el móvil de mando o jugando en su pantalla; si esta pantalla entró por un QR, es la del invitado
 const coop = joinCode() ? new CoopGuest(scene, player, input) : new Coop(scene, obstacles, player, input);
@@ -389,16 +404,20 @@ const blocked = () => menu.open || dialogue.open || ui.isOpen || (guestbook?.ope
 type Target = { kind: 'station'; project: Project } | { kind: 'npc' } | { kind: 'guestbook' } | { kind: 'zone'; label: string; run: () => void } | null;
 const NPC_TARGET: Target = { kind: 'npc' }, GUESTBOOK_TARGET: Target = { kind: 'guestbook' };
 const ZONE_TARGET = { kind: 'zone' as const, label: '', run: () => {} };
+const zoneTarget = (z: { label: string; run: () => void }): Target => { ZONE_TARGET.label = z.label; ZONE_TARGET.run = z.run; return ZONE_TARGET; };
 const stationTargets = new Map<Project, Target>(); // se llama cada fotograma: no se crean objetos nuevos
 function pickTarget(): Target {
+  const c = carrier.action();
+  if (carrier.loaded) return c ? zoneTarget(c) : null; // con las manos ocupadas solo se puede dejar (o usar) lo que se lleva
   const s = interactables.nearest;
   const dS = s ? Math.hypot(player.group.position.x - s.group.position.x, player.group.position.z - s.group.position.z) : 99;
   const dN = guide.distanceTo(player.group.position);
   const dG = infoPoint ? infoPoint.distanceTo(player.group.position) : 99;
+  if (c && c.d <= dN && c.d <= dS && c.d <= dG) return zoneTarget(c);
   if (dG < InfoPoint.REACH && dG <= dN && dG <= dS) return GUESTBOOK_TARGET;
   if (dN < CatGuide.REACH && dN <= dS) return NPC_TARGET;
   const z = puzzles.nearest(player.group.position); // tótems, tablilla de la cueva y cofre
-  if (z && z.d <= dS) { ZONE_TARGET.label = z.label; ZONE_TARGET.run = z.run; return ZONE_TARGET; }
+  if (z && z.d <= dS) return zoneTarget(z);
   if (!s) return null;
   let t = stationTargets.get(s.project);
   if (!t) { t = { kind: 'station', project: s.project }; stationTargets.set(s.project, t); }
@@ -504,6 +523,7 @@ function frame(timestamp: number) {
   coop.update(dt, t, input.yaw);
   interactables.update(t, player.group.position);
   puzzles.update(t, dt, player.group.position);
+  runes.update(t, dt);
   quests.update(t, dt, player.group.position, input.yaw);
   guide.update(dt, t, player.group.position);
   robot.update(dt, t, player.group.position);
@@ -602,7 +622,7 @@ function frame(timestamp: number) {
 renderer.setAnimationLoop(frame);
 
 // útil para depurar sin tocar el código
-(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, grass, puzzles, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
+(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, grass, puzzles, runes, carrier, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
 
 /** El módulo se inicializa al importarse; `start` existe para que la entrada pueda esperar a que termine la carga. */
 export function start() { /* sin acciones adicionales */ }
