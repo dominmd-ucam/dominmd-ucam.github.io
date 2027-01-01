@@ -3,6 +3,7 @@ import type { Gfx, View } from '../gfx';
 import type { Quality } from '../quality';
 import { Avatar } from './avatar';
 import { cleanBody, type BodyShape } from './body';
+import { wetA, wetFlash } from '../storm/wet';
 import { Stage, type Layout, type Place } from './stage';
 import { defaultConfig, newConfig, saveConfig, CLOTH_COLORS, HAIR_COLORS, SKIN_COLORS, type AvatarConfig } from './config';
 
@@ -51,6 +52,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') 
 const TS = 144;
 /** Escenario y composición del selector (ver stage.ts). */
 const PLACE: Place = 'mirador', LAYOUT: Layout = 'grupo';
+/** Dibuja sin la lluvia ni los relámpagos de la isla, que llegan a todos los materiales. */
+function dry<T>(draw: () => T): T {
+  const wet = wetA.slice(), flash = wetFlash.slice();
+  wetA.fill(0); wetFlash.fill(0);
+  try { return draw(); } finally { wetA.set(wet); wetFlash.set(flash); }
+}
 const wait = (ms: number) => new Promise<void>((ok) => { setTimeout(ok, ms); });
 
 /**
@@ -182,7 +189,7 @@ export class CharacterSelect {
     this.frame();
     this.stage.update(dt);
     if (this.stage.key && this.q.shadows) this.gfx.requestShadow(this.stage.key);
-    this.view.render();
+    dry(() => this.view!.render());
   }
 
   /** Encuadre: en horizontal el personaje queda a la derecha del texto; en vertical, entre el nombre y los botones. */
@@ -267,7 +274,7 @@ export class CharacterSelect {
       cam.position.set(0, y, 1.9);
       cam.lookAt(0, y, 0);
       const img = new ImageData(TS, TS);
-      img.data.set(await this.gfx.snapshot(scene, cam, TS, TS));
+      img.data.set(await dry(() => this.gfx.snapshot(scene, cam, TS, TS)));
       const cv = this.items[i].querySelector('canvas') as HTMLCanvasElement;
       cv.getContext('2d')?.putImageData(img, 0, 0);
       cv.classList.add('on');
