@@ -4,7 +4,7 @@ import { Avatar } from './avatar';
 import { cleanBody, type BodyShape } from './body';
 import { defaultConfig, newConfig, saveConfig, CLOTH_COLORS, HAIR_COLORS, SKIN_COLORS, type AvatarConfig } from './config';
 
-export interface Preset { name: string; desc: string; cfg: AvatarConfig }
+interface Preset { name: string; desc: string; cfg: AvatarConfig }
 
 /** Crea una configuración a partir de la de por defecto: solo se indican las piezas y colores que cambian. */
 const preset = (name: string, desc: string, parts: AvatarConfig['parts'], colors: AvatarConfig['colors'], body: Partial<BodyShape>): Preset => {
@@ -16,7 +16,7 @@ const preset = (name: string, desc: string, parts: AvatarConfig['parts'], colors
 };
 
 /** Personajes listos para jugar: los tres aventureros y cuatro hechos por piezas: dos de aspecto masculino y dos femenino (índices dentro de CATEGORIES). */
-export const PRESETS: Preset[] = [
+const PRESETS: Preset[] = [
   { name: 'Chico trotamundos', desc: 'Túnica, faja y a explorar', cfg: newConfig() },
   { name: 'Chica trotamundos', desc: 'Coleta alta y paso ligero', cfg: { ...newConfig(), hero: { age: 'girl', colors: {} } } },
   { name: 'Peque trotamundos', desc: 'Bufanda y mucha curiosidad', cfg: { ...newConfig(), hero: { age: 'child', colors: {} } } },

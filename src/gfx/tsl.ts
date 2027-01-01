@@ -462,4 +462,4 @@ export function installIslandMaterials(renderer: THREE.WebGPURenderer) {
   set(withHooks(THREE.MeshBasicNodeMaterial, false), 'ShaderMaterial');
 }
 
-export { hash2, noise2, fbm3, n3, cloudShadow };
+export { noise2 };

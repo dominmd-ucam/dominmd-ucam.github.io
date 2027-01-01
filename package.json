@@ -11,6 +11,11 @@
     "avatar:optimize": "node scripts/optimize-avatar.mjs",
     "og:image": "node scripts/og-image.mjs",
     "captures": "node scripts/captures.mjs",
+    "lint": "oxlint src scripts tests test-unit server",
+    "deadcode": "knip",
+    "duplicates": "jscpd",
+    "size": "node scripts/size-budget.mjs",
+    "check": "npm run lint && npm run deadcode && npm run duplicates",
     "test": "playwright test",
     "test:unit": "node --test 'test-unit/*.test.ts'"
   },
@@ -32,6 +37,9 @@
     "@types/d3-delaunay": "^6.0.4",
     "@types/three": "^0.186.0",
     "draco3dgltf": "^1.5.9",
+    "jscpd": "^5.5.0",
+    "knip": "^6.59.0",
+    "oxlint": "^1.100.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"
   }

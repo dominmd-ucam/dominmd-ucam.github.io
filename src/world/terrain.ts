@@ -174,7 +174,7 @@ export const PLOTS: Plot[] = zones.plots.map((p) => {
 });
 export const CHEST = { id: zones.chest.id, ...xz(polar(zones.chest.a, zones.chest.f)) };
 const caveOut = (s: number): [number, number] => [CAVE.x + CAVE.dx * s, CAVE.z + CAVE.dz * s];
-export const TRAILS: [number, number][][] = zones.trails.map((t) => {
+const TRAILS: [number, number][][] = zones.trails.map((t) => {
   const pts = t.pts.map(([a, f]) => polar(a, f));
   if (t.to === 'cave') pts.push(caveOut(-4), caveOut(0.5));
   return pts;
