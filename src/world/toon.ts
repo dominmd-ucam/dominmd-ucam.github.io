@@ -28,7 +28,7 @@ export function installToon(softShadows: boolean) {
           far1 += 1.0 - texture( shadowMap, vec3( o, shadowCoord.z - 2.0 / 149.0 ) );
           far2 += 1.0 - texture( shadowMap, vec3( o, shadowCoord.z - 9.0 / 149.0 ) );
         }
-        float radius = ( 1.0 + far1 + far2 * 1.75 ) * texelSize.x;`);
+        float radius = ( shadowRadius + far1 + far2 * 1.75 ) * texelSize.x;`);
   }
   const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
   const from = 'vec3 irradiance = dotNL * directLight.color;';

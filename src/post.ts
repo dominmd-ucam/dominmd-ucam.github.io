@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, type Pass, RenderPass, SMAAEffect, VignetteEffect } from 'postprocessing';
+import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, type Pass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
 import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from './grade';
@@ -297,5 +297,24 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
     setGrade: (g) => grade.setBase(g),
     setMood: (g, k) => grade.setMood(g, k),
     fx: { bloom, vignette, ink },
+  };
+}
+
+/** Otra escena en el mismo lienzo: antialiasing por multimuestreo y el mismo tone mapping, sin el resto de efectos de la isla. */
+export function createView(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, q: Quality) {
+  let composer: EffectComposer | null = null;
+  if (q.tier !== 'low') { // en nivel bajo el lienzo ya lleva antialiasing
+    composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 4 });
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })));
+  }
+  return {
+    render: () => {
+      const tone = renderer.toneMapping, expo = renderer.toneMappingExposure;
+      renderer.toneMapping = composer ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+      if (composer) composer.render(0); else renderer.render(scene, camera);
+      renderer.toneMapping = tone; renderer.toneMappingExposure = expo;
+    },
+    setSize: (w: number, h: number) => composer?.setSize(w, h, false),
   };
 }

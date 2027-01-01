@@ -11,8 +11,11 @@ html, body { margin: 0; height: 100%; background: #0f3440; color: #fbf7ee; font-
 #colors { display: flex; justify-content: center; gap: 12px; }
 #colors button { width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
 #colors button[aria-checked="true"] { border-color: #fffaf0; transform: scale(1.12); }
-#go { font: 700 20px "Fredoka", system-ui, sans-serif; padding: 16px; border: 0; border-radius: 16px; background: #ff7a59; color: #fffaf0; box-shadow: 0 5px 0 #e05a3c; }
-#go:disabled { opacity: .6; }
+#modes { display: grid; gap: 12px; }
+.mode { display: grid; gap: 2px; font: 700 20px "Fredoka", system-ui, sans-serif; padding: 14px 16px; border: 0; border-radius: 16px; background: #ff7a59; color: #fffaf0; box-shadow: 0 5px 0 #e05a3c; }
+.mode small { font: 600 13px "Nunito", system-ui, sans-serif; opacity: .9; }
+.mode.alt { background: #1fb5b0; box-shadow: 0 5px 0 #138a86; }
+.mode:disabled { opacity: .6; }
 #msg { min-height: 1.3em; }
 #ctrl { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 #ctrl header { display: flex; align-items: center; gap: 8px; font-weight: 700; }

@@ -21,6 +21,7 @@ export class Input {
   onEscape: () => void = () => {};
 
   private keys = new Set<string>();
+  private runHeld = false;
   private pad = new Pad();
   private padState: PadState | null = null;
   private lastUpdate = 0;
@@ -57,6 +58,11 @@ export class Input {
     });
     press('jumpBtn', () => { this.jump = true; });
     press('crouchBtn', () => this.toggleCrouch());
+    // correr: se mantiene pulsado (como Mayús)
+    const run = document.getElementById('runBtn');
+    const runOff = () => { this.runHeld = false; run?.classList.remove('on'); };
+    press('runBtn', () => { this.runHeld = true; run?.classList.add('on'); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) run?.addEventListener(ev, runOff);
 
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
@@ -103,7 +109,7 @@ export class Input {
     document.getElementById('crouchBtn')?.classList.toggle('on', this.crouch);
   }
 
-  private sprintHeld() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.stick.id >= 0 && this.stick.over > 1.5) || !!this.padState?.sprint; }
+  private sprintHeld() { return this.runHeld || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.stick.id >= 0 && this.stick.over > 1.5) || !!this.padState?.sprint; }
 
   /** Botones del mando: en el juego son acciones; con un menú o una ficha encima, las mismas teclas que usa el teclado. */
   private padButtons(pressed: number[]) {
