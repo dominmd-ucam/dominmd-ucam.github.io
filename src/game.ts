@@ -36,7 +36,7 @@ import { Dialogue } from './ui/dialogue';
 import { Toasts } from './ui/toasts';
 import { TouchTips, isTouch } from './ui/touch';
 import { Achievements, ACHIEVEMENTS } from './achievements';
-import { settings, CAMERA_DIST, RESOLUTIONS, RESOLUTION_LABEL, BACKENDS, LOOK_SENS } from './settings';
+import { settings, STORM_MODES, CAMERA_DIST, RESOLUTIONS, RESOLUTION_LABEL, BACKENDS, LOOK_SENS } from './settings';
 import { detectQuality, GRAPHICS, GRAPHICS_LABEL } from './quality';
 import { createGfx } from './gfx';
 import { AdaptiveRes, FpsOverlay } from './perf';
@@ -46,12 +46,15 @@ import { hasSavedConfig, loadConfig, saveConfig } from './avatar/config';
 import { AvatarUI } from './avatar/ui';
 import { CharacterSelect } from './avatar/select';
 import { Coop } from './coop/host';
+import { installWet } from './storm/wet';
+import { Storm } from './storm';
 import { FixedStep } from './sim/fixedStep';
 
 installToon(); // antes de compilar ningún material
 const q = detectQuality();
 // WebGL o WebGPU según los ajustes (WebGPU es experimental y se descarga aparte; sin soporte se usa WebGL)
 const gfx = await createGfx(document.getElementById('gl') as HTMLCanvasElement, q);
+if (gfx.kind === 'webgl') installWet(); // materiales mojados y luz de los relámpagos (src/storm); también antes de compilar
 const { renderer, canvas } = gfx;
 renderer.setPixelRatio(q.dpr);
 renderer.shadowMap.enabled = q.shadows;
@@ -136,9 +139,10 @@ ui.setCounter(achievements.opened.size);
 ui.setTotal(interactables.stations.length);
 const player = new Player(obstacles, [6, 12]);
 // despegue y aterrizaje: polvo y golpecito suave (el polvo se apaga con EFECTOS; el sonido, con SONIDO)
-player.onJump = (x, y, z) => { if (settings.value.effects) dust.puff(x, y, z, 0.2); };
+player.onJump = (x, y, z) => { if (settings.value.effects && !(storm && storm.wetness > 0.3)) dust.puff(x, y, z, 0.2); };
 player.onLand = (x, y, z, power) => {
-  if (settings.value.effects && y > -0.3) dust.puff(x, y, z, power);
+  if (storm && storm.wetness > 0.3 && y > -0.3) { if (settings.value.effects) storm.land(timer.getElapsed(), x, y, z, power); } // con el suelo mojado salpica
+  else if (settings.value.effects && y > -0.3) dust.puff(x, y, z, power);
   audio.land(power);
 };
 scene.add(player.group);
@@ -180,6 +184,9 @@ puzzles.onSolve = (id) => {
 const coop = new Coop(scene, obstacles, player.group); // invitados con el móvil como mando (QR)
 const post = gfx.createPost(scene, camera, q);
 post.setSun(dawn.sunDir);
+// tormenta con lluvia, charcos y rayos. Solo WebGL: sus shaders no tienen versión para el motor WebGPU experimental
+const storm = gfx.kind === 'webgl' ? new Storm(scene, camera, gfx, q, dawn, post, audio, terrain, [staticWorld]) : null;
+storm?.dimBacklight(grass.group);
 const fps = new FpsOverlay(tr(q.ultra ? 'ULTRA' : GRAPHICS_LABEL[q.tier]), tl);
 addEventListener('keydown', (e) => { if (e.key === 'F3') { settings.set('fps', !settings.value.fps); e.preventDefault(); } });
 if (new URLSearchParams(location.search).has('tune')) {
@@ -291,6 +298,10 @@ function settingsView(): View {
       { type: 'bar', label: 'VOLUMEN', max: 8, get: () => settings.value.volume, set: (n) => settings.set('volume', n) },
       { type: 'toggle', label: 'SOMBRAS', get: () => settings.value.shadows, set: (v) => settings.set('shadows', v) },
       { type: 'toggle', label: 'EFECTOS', get: () => settings.value.effects, set: (v) => settings.set('effects', v) },
+      ...(storm ? [
+        { type: 'select' as const, label: tl('TORMENTA', 'STORM'), options: [tl('A VECES', 'SOMETIMES'), tl('SIEMPRE', 'ALWAYS'), tl('NUNCA', 'NEVER')], get: () => STORM_MODES.indexOf(settings.value.storm), set: (i: number) => settings.set('storm', STORM_MODES[i]) },
+        { type: 'toggle' as const, label: tl('RELÁMPAGOS Y SACUDIDAS', 'FLASHES AND SHAKE'), get: () => settings.value.flashes, set: (v: boolean) => settings.set('flashes', v) },
+      ] : []),
       { type: 'toggle', label: tl('MOSTRAR FPS', 'SHOW FPS'), get: () => settings.value.fps, set: (v) => settings.set('fps', v) },
       ...(apiConfigured ? [{ type: 'toggle' as const, label: 'VISITANTES', get: () => settings.value.ghosts, set: (v: boolean) => settings.set('ghosts', v) }] : []),
       // el nivel de gráficos cambia qué se construye (vegetación, hierba, sombras): se aplica al recargar
@@ -360,6 +371,7 @@ function applySettings(key?: string) {
   nature.setInkMask(s.effects && q.tier !== 'low');
   setPresence(s.ghosts);
   fps.enabled = s.fps;
+  storm?.configure(s.storm, s.flashes);
   if (key === undefined || key === 'resolution') {
     if (s.resolution === 'auto') adaptive.setMax(q.dpr);
     else adaptive.fix(s.resolution === 'high' ? Math.min(devicePixelRatio || 1, 2) : s.resolution === 'medium' ? 1.25 : 0.85);
@@ -429,6 +441,7 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 applySettings();
+if (new URLSearchParams(location.search).has('storm')) storm?.jump(1); // ?storm: empieza en plena tormenta
 
 /* ---------- zonas para los logros ---------- */
 const zone = (a: number, f: number) => { const r = islandRadius(a) * f; return [Math.cos(a) * r, Math.sin(a) * r] as const; };
@@ -546,12 +559,14 @@ function frame(timestamp: number) {
   if (first || landing) camera.position.copy(camPos);
   else camera.position.lerp(camPos, 1 - Math.exp(-14 * dt));
   camera.lookAt(camLook);
+  storm?.shake.apply(camera, dt); // siempre después de lookAt: solo gira la imagen, no afecta al control
 
+  storm?.update(dt, t, player, coop.runners());
   dawn.update(pp, t);
   terrainTime.value = t;
   landmarks.update(t, 0.35);
   diorama.update(t);
-  life.update(t, dt, pp, 0, dawn.waterEnv.horizon);
+  life.update(t, dt, pp, storm?.cover ?? 0, dawn.waterEnv.horizon);
   splash.update(t, dt);
   dust.update(dt);
   water.update(t, camera.position, dawn.waterEnv);
@@ -584,7 +599,7 @@ function frame(timestamp: number) {
 renderer.setAnimationLoop(frame);
 
 // útil para depurar sin tocar el código
-(window as unknown as { __dbg: unknown }).__dbg = { puzzles, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, charSelect: () => charSelect };
+(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, puzzles, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
 
 /** El módulo se inicializa al importarse; `start` existe para que la entrada pueda esperar a que termine la carga. */
 export function start() { /* sin acciones adicionales */ }

@@ -177,3 +177,37 @@ test.describe('misiones y puzles', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('tormenta', () => {
+  test('llueve, cae un rayo y vuelve la calma sin errores', async ({ page }) => {
+    const errors = trackErrors(page);
+    const shaders: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error' && /shader|program|GL_INVALID/i.test(m.text())) shaders.push(m.text()); });
+    await skipCharSelect(page);
+    await page.goto('./?modo=3d&debug'); // ?debug comprueba los errores de los shaders
+    await expect.poll(() => page.evaluate(() => document.getElementById('hud')?.hidden === false), { timeout: 200_000, intervals: [2000] }).toBe(true);
+    const r = await page.evaluate(() => {
+      type V = { x: number; y: number; z: number };
+      const d = (window as unknown as { __dbg: { renderer: { setAnimationLoop(f: null): void }; __frame(t: number): void; settings: { set(k: string, v: unknown): void }; dawn: { sun: { intensity: number } }; player: { group: { position: V } };
+        storm: { jump(k: number): void; strike(d: number, c: boolean): void; update(dt: number, t: number, p: unknown, g: unknown[]): void; cover: number; rain: number; wetness: number; shake: { amount: number }; bolt: { mesh: { visible: boolean } }; streaks: { mesh: { visible: boolean } } } } }).__dbg;
+      d.renderer.setAnimationLoop(null); // los fotogramas se piden a mano: con la GPU emulada la prueba tardaría minutos
+      let t = performance.now();
+      const sun = d.dawn.sun.intensity;
+      d.storm.jump(1);
+      for (let i = 0; i < 2; i++) d.__frame((t += 33));
+      const wet = { rain: d.storm.rain, wetness: d.storm.wetness, dimmed: d.dawn.sun.intensity < sun, streaks: d.storm.streaks.mesh.visible };
+      d.storm.strike(100, false);
+      for (let i = 0; i < 2; i++) d.__frame((t += 33));
+      const bolt = d.storm.bolt.mesh.visible;
+      d.settings.set('storm', 'never');
+      for (let i = 0; i < 2600; i++) d.storm.update(0.05, 1000 + i * 0.05, d.player, []);
+      d.__frame((t += 33));
+      return { wet, bolt, calm: { cover: d.storm.cover, rain: d.storm.rain, wetness: d.storm.wetness, sun: d.dawn.sun.intensity === sun, streaks: d.storm.streaks.mesh.visible } };
+    });
+    expect(r.wet).toEqual({ rain: 1, wetness: 1, dimmed: true, streaks: true });
+    expect(r.bolt).toBe(true);
+    expect(r.calm).toEqual({ cover: 0, rain: 0, wetness: 0, sun: true, streaks: false });
+    expect(shaders).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
