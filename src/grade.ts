@@ -74,7 +74,7 @@ function nightVision(c: number[], k: number): number[] {
 }
 
 /** Un color de la escena (HDR lineal, ya expuesto) → color final lineal de pantalla. */
-export function applyGrade(rgb: readonly [number, number, number], g: Grade, sh = srgbOf(g.shadows), hi = srgbOf(g.highlights)): number[] {
+function applyGrade(rgb: readonly [number, number, number], g: Grade, sh = srgbOf(g.shadows), hi = srgbOf(g.highlights)): number[] {
   const wb = [1 + g.temp * 0.25, 1 - g.tint * 0.15, 1 - g.temp * 0.25];
   const lit = rgb.map((v, i) => v * g.exposure * wb[i]);
   let c = aces(g.night ? nightVision(lit, g.night) : lit);
