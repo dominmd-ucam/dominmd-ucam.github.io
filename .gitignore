@@ -6,3 +6,4 @@ assets-src/avatar
 .tmp
 test-results
 playwright-report
+__pycache__/

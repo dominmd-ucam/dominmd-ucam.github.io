@@ -51,7 +51,7 @@ test.describe('mando por QR', () => {
     await broker.attach(context);
     const host = await pc.newPage();
     await host.addInitScript(() => { try { localStorage.setItem('portfolio-avatar-v1', 'null'); } catch { /* */ } });
-    await host.goto('./?modo=3d');
+    await host.goto('./?modo=3d&q=low'); // aquí se prueba la conexión: con la GPU emulada de la CI, la calidad normal deja al PC sin turno para contestar
     await expect.poll(() => host.evaluate(() => document.getElementById('hud')?.hidden === false), { timeout: 200_000, intervals: [2000] }).toBe(true);
     await host.evaluate(() => (document.getElementById('coopBtn') as HTMLButtonElement).click());
     await expect.poll(() => host.evaluate(() => document.querySelector('.coop-code b')?.textContent ?? ''), { timeout: 30_000 }).toMatch(/^[A-Z0-9]{5}$/);
