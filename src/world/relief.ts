@@ -46,7 +46,7 @@ function bake(kind: Relief): THREE.DataTexture {
 const cache = new Map<Relief, { value: THREE.Texture }>();
 
 /** Añade el relieve a un material estándar, conservando lo que ya haga su onBeforeCompile. */
-export function addRelief(m: THREE.MeshStandardMaterial, kind: Relief, strength: number, scale: number) {
+function addRelief(m: THREE.MeshStandardMaterial, kind: Relief, strength: number, scale: number) {
   if (m.userData.relief) return;
   m.userData.relief = true;
   let tex = cache.get(kind); if (!tex) cache.set(kind, (tex = { value: bake(kind) }));
