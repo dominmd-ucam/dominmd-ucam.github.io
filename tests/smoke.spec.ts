@@ -101,6 +101,23 @@ test.describe('isla 3D', () => {
   }
 });
 
+test('selector de personaje: se cambia con las flechas y se entra en la isla con el elegido', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('./?modo=3d&q=low');
+  type Dbg = { charSelect(): { open: boolean; staged: boolean } | null };
+  const state = (k: 'open' | 'staged') => page.evaluate((k) => (window as unknown as { __dbg?: Dbg }).__dbg?.charSelect()?.[k] ?? null, k);
+  await expect.poll(() => state('staged'), { timeout: 200_000, intervals: [2000] }).toBe(true); // primera visita: sale solo, con su escena
+  await expect(page.locator('.cs-info h2')).toHaveText('Chico trotamundos');
+  await expect(page.locator('.cs-close')).toBeHidden(); // hay que elegir
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.cs-info h2')).toHaveText('Chica trotamundos');
+  await expect(page.locator('.cs-item').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => state('open'), { timeout: 60_000, intervals: [1000] }).toBe(false);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('portfolio-avatar-v1') ?? '{}').hero?.age)).toBe('girl');
+  expect(errors).toEqual([]);
+});
+
 test.describe('cámara y velo', () => {
   test('el FOV se abre en vertical y el menú congela el dibujado de la isla', async ({ page }, info) => {
     const errors = trackErrors(page);

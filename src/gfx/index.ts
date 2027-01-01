@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { settings, type Backend } from '../settings';
 import type { Quality } from '../quality';
-import { createPost, type Post } from '../post';
+import { createPost, createView, type Post } from '../post';
 import { skyEnvWebGL } from '../world/dawn';
 
 /** Lo que el juego usa de cualquiera de los dos renderizadores (WebGLRenderer y WebGPURenderer lo cumplen). */
@@ -12,6 +12,8 @@ export interface RendererLike {
   setAnimationLoop(cb: ((t: number) => void) | null): unknown;
   render(scene: THREE.Object3D, camera: THREE.Camera): unknown;
 }
+
+export interface View { render(): void; setSize(w: number, h: number): void }
 
 /**
  * Motor gráfico del modo 3D. Todo lo que cambia entre WebGL y WebGPU pasa por aquí: sombras a ritmo propio,
@@ -27,6 +29,8 @@ export interface Gfx {
   requestShadow(light: THREE.DirectionalLight): void;
   envFactory(): (sunDir: THREE.Vector3) => THREE.Texture | null;
   createPost(scene: THREE.Scene, camera: THREE.PerspectiveCamera, q: Quality): Post;
+  /** dibujo sencillo de otra escena en el mismo lienzo (selector de personaje): solo bordes suaves y tono; `size` en px de CSS */
+  createView(scene: THREE.Scene, camera: THREE.PerspectiveCamera, q: Quality): View;
   /** reinicia los contadores al empezar un fotograma */
   resetStats(): void;
   stats(): { calls: number; triangles: number; geometries: number; textures: number };
@@ -55,6 +59,7 @@ function createWebGL(canvas: HTMLCanvasElement, q: Quality): Gfx {
     requestShadow: () => { renderer.shadowMap.needsUpdate = true; },
     envFactory: () => skyEnvWebGL(renderer),
     createPost: (scene, camera, q) => createPost(renderer, scene, camera, q),
+    createView: (scene, camera, q) => createView(renderer, scene, camera, q),
     resetStats: () => renderer.info.reset(),
     stats: () => {
       const i = renderer.info;

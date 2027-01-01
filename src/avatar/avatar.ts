@@ -3,8 +3,9 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { loadGLTF } from '../assets/loader';
 import { BodyRig, cleanBody, type BodyShape } from './body';
-import { HERO_BUILD, HERO_FILE, HERO_SKIRT, HERO_ZONES, cleanHeroBody, heightOf, heroColor, heroHeight, type HeroConfig, type Zone } from './hero';
+import { HERO_BONES, HERO_BUILD, HERO_FILE, HERO_SKIRT, HERO_ZONES, PAINT_GAIN, cleanHeroBody, heightOf, heroColor, heroHeight, type HeroConfig, type Zone } from './hero';
 import { refine } from './refine';
+import { Soft } from './soft';
 import { CATEGORIES, LOCKS, SKIN_COLORS, type AvatarConfig, defaultConfig } from './config';
 
 const BASE = `${import.meta.env.BASE_URL}models/avatar/`;
@@ -28,7 +29,7 @@ function file(name: string): Promise<GLTF> {
   return p;
 }
 /** Malla de un aventurero tal como sale del archivo: con ella se rehacen las medidas. */
-interface HeroMesh { geo: THREE.BufferGeometry; inv: THREE.Matrix4[] }
+interface HeroMesh { geo: THREE.BufferGeometry; inv: THREE.Matrix4[]; extra: THREE.Bone[]; hang: number[] }
 export interface Motion {
   speed: number; swimming: boolean; t: number;
   /** 0–1: saluda con el brazo derecho */ wave?: number;
@@ -130,10 +131,10 @@ export class Avatar {
     this.root.add(this.armature, this.drive);
     this.root.updateMatrixWorld(true);
 
-    hips.add(...this.skirt);
     for (const b of this.skeleton.bones) this.bones[b.name] = b;
     for (const s of ['Left', 'Right']) this.clavicle[s] = this.bones[`mixamorig${s}Shoulder`].quaternion.clone();
     for (const n of TOUCHED) { const o = this.bones[`mixamorig${n}`]; this.clean.push([o, o.quaternion.clone()]); }
+    for (const o of this.extra) { const p = HERO_BONES.find(([n]) => n === o.name)![1]; this.bones[p].add(o); }
     this.drive.position.copy(hips.position);
     this.setBody(cleanBody(this.config.body));
 
@@ -218,8 +219,10 @@ export class Avatar {
   /** Altura del personaje (m). */
   get height() { return heightOf(this.config); }
 
-  /** huesos de la falda del aventurero (cuelgan de la cadera) */
-  private skirt = HERO_SKIRT.map((n) => { const o = new THREE.Bone(); o.name = n; return o; });
+  /** huesos propios de los aventureros: falda y gesto */
+  private extra = HERO_BONES.map(([n]) => { const o = new THREE.Bone(); o.name = n; return o; });
+  private skirt = this.extra.slice(0, HERO_SKIRT.length);
+  private soft = new Soft(this.extra);
 
   private clearSlots() {
     for (const [k, g] of this.slots) {
@@ -244,15 +247,19 @@ export class Avatar {
     const tint = names.map((n) => new THREE.Color(heroColor(hero, n))), rgb = new Float32Array(zones.count * 3);
     for (let i = 0; i < zones.count; i++) { const c = tint[zones.getX(i)], s = zones.getY(i) / 255; rgb.set([c.r * s, c.g * s, c.b * s], i * 3); }
     geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
-    const mesh = new THREE.SkinnedMesh(geo, this.heroMat), sk = src.skeleton;
+    // la pintura y el relieve van en texturas; el color de la zona se multiplica por ellas
+    const own = src.material as THREE.MeshStandardMaterial, mat = this.heroMat;
+    mat.map = own.map; mat.normalMap = own.normalMap; mat.normalScale.copy(own.normalScale); mat.color.setScalar(own.map ? PAINT_GAIN : 1); mat.needsUpdate = true;
+    for (const t of [mat.map, mat.normalMap]) if (t) t.anisotropy = 8;
+    const mesh = new THREE.SkinnedMesh(geo, mat), sk = src.skeleton;
     // los índices de hueso del archivo siguen el orden de Armature.glb, el mismo que el de este esqueleto; detrás van los de la falda
-    const all = [...this.skeleton.bones, ...this.skirt];
+    const extra = this.extra.filter((b) => sk.bones.some((x) => x.name === b.name)), all: THREE.Object3D[] = [...this.skeleton.bones, ...extra], hang = extra.map((b) => all.indexOf(b.parent as THREE.Object3D));
     const inv = all.map((b) => sk.boneInverses[sk.bones.findIndex((x) => x.name === b.name)]);
     if (inv.some((m) => !m)) throw new Error('aventurero con otro esqueleto');
-    mesh.skeleton = new THREE.Skeleton(all, inv.map((m) => m.clone()));
+    mesh.skeleton = new THREE.Skeleton(all as THREE.Bone[], inv.map((m) => m.clone()));
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
-    mesh.userData.hero = { geo, inv } satisfies HeroMesh;
+    mesh.userData.hero = { geo, inv, extra, hang } satisfies HeroMesh;
     this.fitHero(mesh, hero);
     const g = new THREE.Group();
     g.add(mesh);
@@ -262,11 +269,11 @@ export class Avatar {
 
   /** Pone a la malla del aventurero las medidas del editor (sin cambios, se queda tal como está modelada). */
   private fitHero(mesh: THREE.SkinnedMesh, hero: HeroConfig) {
-    const { geo, inv } = mesh.userData.hero as HeroMesh, old = mesh.geometry;
-    const r = this.body.hero(geo, inv, cleanHeroBody(hero.body), { ...HERO_BUILD[hero.age], height: heroHeight(hero) });
+    const { geo, inv, extra, hang } = mesh.userData.hero as HeroMesh, old = mesh.geometry;
+    const r = this.body.hero(geo, inv, cleanHeroBody(hero.body), { ...HERO_BUILD[hero.age], height: heroHeight(hero) }, hang);
     this.shape = ''; // al volver a las piezas hay que rehacer el esqueleto
     this.placeBones();
-    this.skirt.forEach((o, i) => o.position.copy(r.extra[i]));
+    extra.forEach((o, i) => o.position.copy(r.extra[i]));
     mesh.geometry = r.geometry;
     mesh.skeleton.boneInverses.forEach((m, i) => m.copy(r.inverses[i]));
     if (old !== geo && old !== mesh.geometry) old.dispose();
@@ -610,7 +617,7 @@ export class Avatar {
       this.swing('mixamorigRightArm', -2.6 * m.wave + Math.sin(m.t * 9) * 0.25 * m.wave);
       this.swing('mixamorigRightForeArm', -0.5 * m.wave + Math.sin(m.t * 9) * 0.45 * m.wave);
     }
-    if (this.slots.has('Hero')) this.sway();
+    if (this.slots.has('Hero')) { this.sway(); this.soft.update(dt, !!m.airborne); }
     if (this.acts.size) return; // con clips no hace falta el balanceo de abajo
     const k = Math.min(1, m.speed);
     this.phase += dt * (m.swimming ? 5.5 : 3 + 7 * k);

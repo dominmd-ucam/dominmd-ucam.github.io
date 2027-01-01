@@ -218,8 +218,8 @@ function checkReveal() {
   markRevealed();
   ui.setLoad(1, 'Todo listo');
   setTimeout(() => {
+    if (charSelect && !hasSavedConfig() && !charSelect.open) charSelect.toggle(true, false); // primera visita: elegir personaje antes de jugar
     ui.ready();
-    if (charSelect && !hasSavedConfig()) charSelect.toggle(true, false); // primera visita: elegir personaje antes de jugar
   }, Math.max(350, MIN_LOAD_MS - elapsed)); // 350 ms: se ve la barra llena antes del fundido
 }
 void Avatar.create().then(async (a) => {
@@ -227,8 +227,13 @@ void Avatar.create().then(async (a) => {
   player.attachAvatar(a);
   avatarUI = new AvatarUI(a);
   avatarBtn.disabled = false;
-  charSelect = new CharacterSelect(gfx);
-  charSelect.onPick = (cfg) => void a.apply(cfg);
+  charSelect = new CharacterSelect(gfx, q);
+  charSelect.current = () => a.getConfig();
+  charSelect.onPick = (cfg) => a.apply(cfg);
+  charSelect.onEnter = () => { arrive = player.inCave || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1; };
+  if (hasSavedConfig()) return;
+  if (revealed) charSelect.toggle(true, false); // la carga ha tardado más que MAX_LOAD_MS y la isla ya se ve
+  else await charSelect.prepare(); // primera visita: la escena del selector se monta bajo la pantalla de carga
   charSelect.onCustom = () => { const c = { ...a.getConfig(), hero: null }; saveConfig(c); void a.apply(c); avatarUI?.toggle(true); }; // se guarda ya: así no vuelve a salir el selector
 }).catch((e) => console.warn('Avatar modular no disponible, uso el de respaldo:', e)).finally(() => { avatarSettled = true; ui.setLoad(0.95, 'Todo listo'); });
 
@@ -454,6 +459,8 @@ function camBlocked(p: THREE.Vector3): boolean {
   return false;
 }
 let shownPrompt: string | null = null;
+/** entrada a la isla tras elegir personaje: de 1 (cámara alta y lejos) a 0 (la de siempre) */
+let arrive = 0;
 let first = true, frameNo = 0, traveled = 0, swimT = 0, zoneT = 0, rippleT = 0, wasWet = false;
 const last = player.group.position.clone();
 
@@ -508,15 +515,17 @@ function frame(timestamp: number) {
   // cámara en tercera persona con suavizado y sin atravesar el suelo
   if (avatarUI?.open) { input.yaw = player.group.rotation.y; input.pitch = 0.12; input.dist = 3.8; camDistChanged = true; }
   else if (camDistChanged && !avatarUI?.open) { input.dist = CAMERA_DIST[settings.value.camera]; camDistChanged = false; }
+  const landing = arrive === 1, fly = arrive * arrive * (3 - 2 * arrive);
+  arrive = Math.max(0, arrive - dt / 2.6);
   const fp = coop.focus(pp); // con invitados, la cámara se aleja para que quepan todos
-  const camDist = player.inCave ? Math.min(input.dist, 4.5) : (input.dist + coop.spread) * camAspectDist, camPitch = player.inCave ? Math.min(input.pitch, 0.3) : input.pitch;
+  const camDist = player.inCave ? Math.min(input.dist, 4.5) : (input.dist + coop.spread) * camAspectDist + fly * 26, camPitch = player.inCave ? Math.min(input.pitch, 0.3) : input.pitch + fly * 0.5, camYaw = input.yaw + fly * 1.1;
   const cp = Math.cos(camPitch);
-  camPos.set(fp.x + Math.sin(input.yaw) * cp * camDist, fp.y + EYE + Math.sin(camPitch) * camDist, fp.z + Math.cos(input.yaw) * cp * camDist);
+  camPos.set(fp.x + Math.sin(camYaw) * cp * camDist, fp.y + EYE + Math.sin(camPitch) * camDist, fp.z + Math.cos(camYaw) * cp * camDist);
   if (player.inCave) camPos.y = THREE.MathUtils.clamp(camPos.y, pp.y + 0.6, pp.y + 2.3); // bajo el techo
   else camPos.y = Math.max(camPos.y, heightAt(camPos.x, camPos.z) + 0.8, 0.6);
   for (let k = 0; k < 14 && camBlocked(camPos); k++) camPos.lerp(camHead.set(fp.x, fp.y + EYE, fp.z), 0.12);
   camLook.set(fp.x, fp.y + EYE - 0.15, fp.z);
-  if (first) camera.position.copy(camPos);
+  if (first || landing) camera.position.copy(camPos);
   else camera.position.lerp(camPos, 1 - Math.exp(-14 * dt));
   camera.lookAt(camLook);
 
@@ -531,7 +540,7 @@ function frame(timestamp: number) {
   post.setExposure(dawn.exposure);
 
   // aviso de interacción
-  const tg = blocked() ? null : pickTarget();
+  const tg = blocked() || arrive > 0.15 ? null : pickTarget();
   const label = tg ? (tg.kind === 'npc' ? 'Hablar con Misu' : tg.kind === 'guestbook' ? 'Libro de visitas y contacto' : tg.kind === 'zone' ? tg.label : tg.project.title) : null;
   if (label !== shownPrompt) { shownPrompt = label; ui.setPrompt(label); }
 
@@ -547,7 +556,8 @@ function frame(timestamp: number) {
     // borraba la petición inicial, así que se dibujaba sin mapa de sombra (WebGL: "Mismatch between texture format and sampler type")
     if (q.mobile && !moving ? (frameNo & 3) === 0 : (frameNo & 1) === 0) gfx.requestShadow(dawn.sun);
     gfx.resetStats();
-    post.render(dt);
+    if (charSelect?.staged) charSelect.render(dt); // la pantalla de personaje usa el mismo lienzo
+    else if (!charSelect?.covered) post.render(dt);
     fps.update(timestamp, performance.now() - cpu0, gfx, adaptive.dpr);
   }
   if (first) { first = false; ui.setLoad(avatarSettled ? 0.95 : 0.6, avatarSettled ? 'Todo listo' : 'Vistiendo al personaje…'); }

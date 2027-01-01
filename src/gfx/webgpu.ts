@@ -49,6 +49,18 @@ export async function createWebGPU(canvas: HTMLCanvasElement, q: Quality): Promi
       return tex;
     },
     createPost: (scene, camera, quality) => createPostGPU(renderer, scene, camera, quality),
+    createView: (scene, camera, quality) => {
+      const pipeline = quality.tier === 'low' ? null : new THREE.RenderPipeline(renderer, pass(scene, camera, { samples: 4 }));
+      return {
+        render: () => {
+          const tone = renderer.toneMapping, expo = renderer.toneMappingExposure;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+          if (pipeline) pipeline.render(); else renderer.render(scene, camera);
+          renderer.toneMapping = tone; renderer.toneMappingExposure = expo;
+        },
+        setSize: () => {}, // el pase sigue solo el tamaño del lienzo
+      };
+    },
     resetStats: () => renderer.info.reset(),
     stats: () => {
       const i = renderer.info;
