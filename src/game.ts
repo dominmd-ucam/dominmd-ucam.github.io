@@ -51,6 +51,7 @@ import { AvatarUI } from './avatar/ui';
 import { CharacterSelect } from './avatar/select';
 import { Coop } from './coop/host';
 import { CoopGuest, joinCode } from './coop/guest';
+import { bakeCanopy, installBounce, loadCaveLight } from './world/bounce';
 import { installWet } from './storm/wet';
 import { Storm } from './storm';
 import { FixedStep } from './sim/fixedStep';
@@ -59,6 +60,7 @@ const q = detectQuality();
 installToon(!q.mobile && q.tier !== 'low'); // antes de compilar ningún material
 // WebGL o WebGPU según los ajustes (WebGPU es experimental y se descarga aparte; sin soporte se usa WebGL)
 const gfx = await createGfx(document.getElementById('gl') as HTMLCanvasElement, q);
+if (gfx.kind === 'webgl') installBounce(); // luz rebotada bajo los árboles y en la cueva; antes de compilar
 if (gfx.kind === 'webgl') installWet(); // materiales mojados y luz de los relámpagos (src/storm); también antes de compilar
 const { renderer, canvas } = gfx;
 renderer.setPixelRatio(q.dpr);
@@ -99,7 +101,7 @@ const diorama = buildDiorama(staticWorld);
 obstacles.push(...diorama.obstacles);
 const village = buildVillage(staticWorld);
 obstacles.push(...village.obstacles);
-obstacles.push(...buildZones(scene, q.tier).obstacles); // parcelas, cofre, vallas y el interior de la cueva
+obstacles.push(...buildZones(scene, q.tier, gfx.kind === 'webgl').obstacles); // parcelas, cofre, vallas y el interior de la cueva
 const questStore = new QuestStore();
 const puzzles = new Puzzles(scene, obstacles, questStore.puzzles, () => questStore.save()); // losas, tótems, tablilla y cofre
 const runes = new Runes(scene, obstacles, questStore.puzzles, () => questStore.save()); // piedras rúnicas, caja y llave: lo que se lleva en brazos
@@ -239,6 +241,10 @@ async function warmShaders() {
   await job;
 }
 // antes de quitar la pantalla de carga (con la vegetación ya puesta) y otra vez cuando llegan los modelos que se cargan después
+if (gfx.kind === 'webgl') {
+  void nature.planted.then(() => bakeCanopy(nature.canopies()));
+  void loadCaveLight(`${import.meta.env.BASE_URL}light/cave.bin`).catch((e) => console.warn('luz de la cueva:', e));
+}
 void nature.planted.then(warmShaders).catch((e) => console.warn('precompilación de shaders:', e)).finally(() => { shadersWarm = true; });
 void Promise.all([nature.ready, robotLoaded]).then(warmShaders).catch(() => {});
 function checkReveal() {
