@@ -51,7 +51,7 @@ export class Driver {
   /** Devuelve el mando a la persona (la grabación continua vuelve a los últimos KEEP_SECONDS). */
   stop() {
     if (!this.auto) return;
-    if (this.pilot) { this.take = this.recorder.export({ fecha: new Date().toISOString() }); this.recorder.reset(KEEP_SECONDS * 60); }
+    if (this.pilot) { this.take = this.recorder.export({ fecha: new Date().toISOString(), atascos: this.pilot.skipped.join(' ') }); this.recorder.reset(KEEP_SECONDS * 60); }
     this.replay = null; this.pilot = null;
     this.recorder.cut();
   }

@@ -506,6 +506,8 @@ let shownPrompt: string | null = null;
 /** entrada a la isla tras elegir personaje: de 1 (cámara alta y lejos) a 0 (la de siempre) */
 let arrive = 0;
 let seenActivity = input.activity;
+/** reloj de las reglas más rápido que el real (solo para grabar el paseo sin esperar: __dbg.fast) */
+let simScale = 1;
 let first = true, frameNo = 0, traveled = 0, swimT = 0, zoneT = 0, rippleT = 0, wasWet = false;
 const last = player.group.position.clone();
 
@@ -527,7 +529,7 @@ function frame(timestamp: number) {
   // paso fijo: con 30 fps tocan 2 pasos por fotograma, con 144 fps casi siempre 0 o 1; la pose se interpola
   // con un menú encima el paseo (o una repetición) espera; jugando, el personaje ya se para solo porque la entrada se apaga
   const hold = driver.auto && blocked();
-  const alpha = hold ? 1 : sim.advance(Math.min(raw, 0.25), (h) => driver.step(h, t)); // t: el mismo reloj que las olas que se ven
+  const alpha = hold ? 1 : sim.advance(Math.min(raw, 0.25) * simScale, (h) => driver.step(h, t)); // t: el mismo reloj que las olas que se ven
   player.render(alpha, dt, t);
   EYE += (1.15 * Math.min(1, (player.avatar?.height ?? 1.7) / 1.65) - EYE) * Math.min(1, dt * 6);
   coop.update(dt, t, input.yaw);
@@ -535,6 +537,7 @@ function frame(timestamp: number) {
   puzzles.update(t, dt, player.group.position);
   quests.update(t, dt, player.group.position, input.yaw);
   guide.update(dt, t, player.group.position);
+  robot.solid = !driver.auto;
   robot.update(dt, t, player.group.position);
   infoPoint?.update(t, player.group.position);
   presence?.send(player.group.position.x, player.group.position.z, player.group.rotation.y, Math.min(1, player.vel.length() / 6.5), player.swimming, performance.now());
@@ -643,7 +646,7 @@ async function recordTour() {
   driver.fly(new Autopilot(tourRoute(), input.yaw, 0.32, 8.5));
   return new Promise((res) => { driver.onEnd = () => res({ ...driver.take!, meta: { ...driver.take!.meta, graficos: q.ultra ? 'ultra' : q.tier } }); });
 }
-(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, driver, tour, replayKeys, recordTour, grass, puzzles, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
+(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, driver, tour, replayKeys, recordTour, fast: (k: number) => { simScale = k; sim.maxSteps = Math.max(8, Math.ceil(k * 8)); }, grass, puzzles, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
 
 /** El módulo se inicializa al importarse; `start` existe para que la entrada pueda esperar a que termine la carga. */
 export function start() { /* sin acciones adicionales */ }

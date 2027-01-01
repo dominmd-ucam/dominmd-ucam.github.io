@@ -15,7 +15,7 @@ export interface Leg {
 }
 
 const DT = 1 / HZ;
-const PASS = 1.8;      // a esta distancia un punto de paso se da por alcanzado
+const PASS = 1.1;      // a esta distancia un punto de paso se da por alcanzado (poco: así no recorta las curvas del camino)
 const ARRIVE = 0.45;   // y una parada
 const ANNOUNCE = 9;    // el rótulo de una parada sale a esta distancia
 
@@ -33,6 +33,8 @@ export class Autopilot {
   private frame: Frame = { mx: 0, my: 0, yaw: 0, pitch: 0, dist: 0, bits: 0 };
   private basePitch: number; private baseDist: number;
   onMark: (id: string) => void = () => {};
+  /** tramos que se saltó por atasco (la ruta pasa demasiado cerca de algo) */
+  readonly skipped: number[] = [];
 
   constructor(route: Leg[], yaw: number, pitch = 0.32, dist = 8.5) {
     this.route = route; this.basePitch = pitch; this.baseDist = dist;
@@ -76,7 +78,7 @@ export class Autopilot {
         // atasco (un tronco en medio): salta y, si no sale, se salta el punto
         if (d < this.best - 0.05) { this.best = d; this.stuck = 0; }
         else if ((this.stuck += DT) > 1.2 && this.stuck < 1.2 + DT * 1.5) c.jump = true;
-        if (this.stuck > 5) this.advance();
+        if (this.stuck > 5) { this.skipped.push(this.i); this.advance(); }
       }
     }
     c.yaw += ang(camYaw - c.yaw) * (1 - Math.exp(-turn * DT));

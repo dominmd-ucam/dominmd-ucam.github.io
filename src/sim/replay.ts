@@ -13,7 +13,7 @@ import type { PlayerSim, SimControls } from './player.ts';
 
 export const HZ = 60;
 /** cada cuántos pasos se guarda el estado completo (para comprobar que la repetición no se desvía y para empezar a mitad) */
-export const KEY_EVERY = HZ;
+const KEY_EVERY = HZ;
 
 const CROUCH = 1, SPRINT = 2, ROLL = 4, JUMP = 8;
 /** escalas de los enteros: palanca en milésimas, ángulos de cámara en diezmilésimas de radián, distancia en centímetros */

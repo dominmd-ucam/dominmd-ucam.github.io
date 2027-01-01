@@ -8,10 +8,15 @@ import type { Leg } from '../sim/autopilot';
 /** punto a lo largo del muelle, a `u` metros de su arranque */
 const dock = (u: number): [number, number] => [Math.cos(DOCK.a) * (dockStart() + u), Math.sin(DOCK.a) * (dockStart() + u)];
 const pt = ([x, z]: [number, number], run = true): Leg => ({ x, z, run });
-/** puntos de la vuelta a la isla (f 0,62) de `a` a `b`, de 0,25 en 0,25 rad */
+/**
+ * Puntos de la vuelta a la isla (f 0,62) de `a` a `b`, por los mismos vértices que el camino de terrain.ts (cada 0,16 rad desde -π):
+ * con cuerdas más largas el piloto recortaría las curvas y pasaría junto a árboles que solo existen en algunos niveles de gráficos.
+ */
 function ring(a: number, b: number): Leg[] {
-  const n = Math.max(1, Math.round(Math.abs(b - a) / 0.25)), out: Leg[] = [];
-  for (let i = 1; i <= n; i++) out.push(pt(polar(a + ((b - a) * i) / n, 0.62)));
+  const out: Leg[] = [], dir = Math.sign(b - a), step = 0.16;
+  let k = dir > 0 ? Math.floor((a + Math.PI) / step) + 1 : Math.ceil((a + Math.PI) / step) - 1;
+  for (let v = -Math.PI + k * step; dir > 0 ? v < b - 0.02 : v > b + 0.02; k += dir, v = -Math.PI + k * step) out.push(pt(polar(v, 0.62)));
+  out.push(pt(polar(b, 0.62)));
   return out;
 }
 /** parada delante de una parcela, del lado por el que llega su sendero, mirando a los atriles */
