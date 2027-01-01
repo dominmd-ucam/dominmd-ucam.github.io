@@ -133,12 +133,12 @@ test.describe('misiones y puzles', () => {
     await skipCharSelect(page);
     await page.goto('./?modo=3d');
     await expect.poll(() => page.evaluate(() => document.getElementById('hud')?.hidden === false), { timeout: 200_000, intervals: [2000] }).toBe(true);
-    type Dbg = { player: { group: { position: { set(x: number, y: number, z: number): void } } }; heightAt(x: number, z: number): number; puzzles: { plateCenters: number[][]; plateStep: number; plateOn: number; debugTotems(s: number[]): void; state: Record<string, boolean> }; quests: { current: { id: string } | null } };
+    type Dbg = { player: { place(x: number, z: number): void }; heightAt(x: number, z: number): number; puzzles: { plateCenters: number[][]; plateStep: number; plateOn: number; debugTotems(s: number[]): void; state: Record<string, boolean> }; quests: { current: { id: string } | null } };
     // tracker visible con la primera misión
     await expect.poll(() => page.evaluate(() => document.getElementById('quest')?.textContent ?? '')).toContain('Misu');
     // losas del eco: pisar en el orden 2, 0, 3, 1 (saliendo de cada una)
     const plates = await page.evaluate(() => ((window as unknown as { __dbg: Dbg }).__dbg).puzzles.plateCenters);
-    const goTo = (x: number, z: number) => page.evaluate(([x, z]) => { const d = (window as unknown as { __dbg: Dbg }).__dbg; d.player.group.position.set(x, d.heightAt(x, z), z); }, [x, z]);
+    const goTo = (x: number, z: number) => page.evaluate(([x, z]) => { (window as unknown as { __dbg: Dbg }).__dbg.player.place(x, z); }, [x, z]);
     const plate = () => page.evaluate(() => { const p = (window as unknown as { __dbg: Dbg }).__dbg.puzzles; return [p.plateStep, p.plateOn]; });
     for (const [k, i] of [2, 0, 3, 1].entries()) {
       // las losas se comprueban en el bucle de render: se espera a que lo note antes de salir de ella
@@ -153,10 +153,44 @@ test.describe('misiones y puzles', () => {
     expect(await page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.state.west)).toBe(true);
     // cofre: acercarse y pulsar E
     const chest = await page.evaluate(() => { const s = (window as unknown as { __dbg: { puzzles: { spots: { x: number; z: number }[] } } }).__dbg.puzzles.spots; return s[s.length - 1]; });
-    await page.evaluate(([x, z]) => { const d = (window as unknown as { __dbg: Dbg }).__dbg; d.player.group.position.set(x, d.heightAt(x, z), z); }, [chest.x + 1.4, chest.z + 0.6]);
+    await page.evaluate(([x, z]) => { (window as unknown as { __dbg: Dbg }).__dbg.player.place(x, z); }, [chest.x + 1.4, chest.z + 0.6]);
     await expect.poll(() => page.evaluate(() => document.getElementById('prompt')?.textContent ?? ''), { timeout: 20_000 }).toContain('Abrir el cofre');
     await page.keyboard.press('e');
     await expect.poll(() => page.evaluate(() => (window as unknown as { __dbg: Dbg }).__dbg.puzzles.state.chest), { timeout: 20_000 }).toBe(true);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('tormenta', () => {
+  test('llueve, cae un rayo y vuelve la calma sin errores', async ({ page }) => {
+    const errors = trackErrors(page);
+    const shaders: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error' && /shader|program|GL_INVALID/i.test(m.text())) shaders.push(m.text()); });
+    await skipCharSelect(page);
+    await page.goto('./?modo=3d&debug'); // ?debug comprueba los errores de los shaders
+    await expect.poll(() => page.evaluate(() => document.getElementById('hud')?.hidden === false), { timeout: 200_000, intervals: [2000] }).toBe(true);
+    const r = await page.evaluate(() => {
+      type V = { x: number; y: number; z: number };
+      const d = (window as unknown as { __dbg: { renderer: { setAnimationLoop(f: null): void }; __frame(t: number): void; settings: { set(k: string, v: unknown): void }; dawn: { sun: { intensity: number } }; player: { group: { position: V } };
+        storm: { jump(k: number): void; strike(d: number, c: boolean): void; update(dt: number, t: number, p: unknown, g: unknown[]): void; cover: number; rain: number; wetness: number; shake: { amount: number }; bolt: { mesh: { visible: boolean } }; streaks: { mesh: { visible: boolean } } } } }).__dbg;
+      d.renderer.setAnimationLoop(null); // los fotogramas se piden a mano: con la GPU emulada la prueba tardaría minutos
+      let t = performance.now();
+      const sun = d.dawn.sun.intensity;
+      d.storm.jump(1);
+      for (let i = 0; i < 2; i++) d.__frame((t += 33));
+      const wet = { rain: d.storm.rain, wetness: d.storm.wetness, dimmed: d.dawn.sun.intensity < sun, streaks: d.storm.streaks.mesh.visible };
+      d.storm.strike(100, false);
+      for (let i = 0; i < 2; i++) d.__frame((t += 33));
+      const bolt = d.storm.bolt.mesh.visible;
+      d.settings.set('storm', 'never');
+      for (let i = 0; i < 2600; i++) d.storm.update(0.05, 1000 + i * 0.05, d.player, []);
+      d.__frame((t += 33));
+      return { wet, bolt, calm: { cover: d.storm.cover, rain: d.storm.rain, wetness: d.storm.wetness, sun: d.dawn.sun.intensity === sun, streaks: d.storm.streaks.mesh.visible } };
+    });
+    expect(r.wet).toEqual({ rain: 1, wetness: 1, dimmed: true, streaks: true });
+    expect(r.bolt).toBe(true);
+    expect(r.calm).toEqual({ cover: 0, rain: 0, wetness: 0, sun: true, streaks: false });
+    expect(shaders).toEqual([]);
     expect(errors).toEqual([]);
   });
 });

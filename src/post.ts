@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { BloomEffect, BrightnessContrastEffect, Effect, EffectAttribute, HueSaturationEffect, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
+import { StormEffect } from './storm/post';
+import type { SkyUniforms } from './storm/clouds';
 
 /** Multiplica el color por una exposición ajustable (el ciclo día/noche la mueve). */
 class ExposureEffect extends Effect {
@@ -68,6 +70,12 @@ export interface Post {
   setSun(dir: THREE.Vector3): void;
   /** color del horizonte para la perspectiva aérea (se guarda la referencia) */
   setHaze?(c: THREE.Color): void;
+  /** tormenta (src/storm): crea su pase, lo compila antes de que llegue, lo regula y dice si está dibujando. Solo WebGL en calidad media o más */
+  attachStorm?(sky: SkyUniforms): void;
+  warmStorm?(): Promise<unknown>;
+  setStorm?(k: number, lensRain: number, flash: number, exposure: number): void;
+  stormActive?(): boolean;
+  storm?: StormEffect | null;
   /** efectos ajustables en vivo (solo niveles medio/alto) */
   fx?: { bloom: BloomEffect; hue: HueSaturationEffect; contrast: BrightnessContrastEffect; vignette: VignetteEffect; ink: Effect };
 }
@@ -101,7 +109,25 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   // en móvil, FXAA: una sola pasada, que quita la mayor parte del parpadeo de bordes finos
   composer.addPass(new EffectPass(camera, q.mobile ? new FXAAEffect() : new SMAAEffect()));
   let enabled = true, expo = 0.5;
+  let storm: StormEffect | null = null, stormPass: EffectPass | null = null;
   return {
+    get storm() { return storm; },
+    attachStorm: (sky) => {
+      storm = new StormEffect(camera, sky, q.mobile ? 14 : q.tier === 'high' ? 26 : 20, q.mobile);
+      stormPass = new EffectPass(camera, storm);
+      stormPass.enabled = false; // en calma no cuesta nada
+      composer.addPass(stormPass, 1); // justo después de la escena: lee el color y el alfa (marca de los charcos) sin tocar
+    },
+    warmStorm: () => {
+      if (!stormPass) return Promise.resolve();
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer.inputBuffer);
+      const job = renderer.compileAsync((stormPass as unknown as { scene: THREE.Scene }).scene, camera);
+      renderer.setRenderTarget(prev);
+      return job;
+    },
+    setStorm: (k, lensRain, flash, exposure) => { if (!storm || !stormPass) return; stormPass.enabled = k > 0; storm.set(k, lensRain, flash, exposure); },
+    stormActive: () => enabled && !!stormPass?.enabled,
     render: (dt) => {
       if (enabled) { renderer.toneMapping = THREE.NoToneMapping; composer.render(dt); }
       else { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = expo * 1.1; renderer.render(scene, camera); }

@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 import { tagTsl } from '../gfx/tag';
 import { Delaunay } from 'd3-delaunay';
-import { HEIGHT_RANGE, WORLD_SIZE, buildHeightTexture } from './terrain';
+import { HEIGHT_RANGE, WORLD_SIZE, buildHeightTexture, heightAt } from './terrain';
+import { HASH_GLSL, RIPPLE_GLSL } from '../storm/glsl';
 
 const vert = /* glsl */ `
 uniform float uTime;
+uniform float uSwell;
+uniform sampler2D uHeight;
+uniform float uWorld;
+uniform vec2 uRange;
 varying vec3 vWorld;
 varying vec3 vNormal;
+varying float vCrest;
 
 void wave(vec2 p, vec2 dir, float amp, float k, float speed, inout float h, inout vec2 g) {
   vec2 d = normalize(dir);
@@ -23,6 +29,19 @@ void main() {
   wave(w.xz, vec2(0.2, -1.0), 0.04, 1.3, 2.1, h, g);
   // las olas se atenúan con la distancia a la cámara: la malla lejana es gruesa y así no parpadea al moverse
   float fadeW = 1.0 - smoothstep(60.0, 240.0, length(w.xz - cameraPosition.xz));
+  // mar de tormenta: olas de Gerstner (GPU Gems, cap. 1). El vértice también se mueve hacia la cresta, que queda afilada en vez de
+  // redonda. Q·k·A suma menos de 1 para que no se doblen; solo en agua honda (si no, inundarían la playa) y con longitudes de al menos 4 triángulos
+  vCrest = 0.0;
+  if (uSwell > 0.0) {
+    float bed = texture2D(uHeight, w.xz / uWorld + 0.5).r * (uRange.y - uRange.x) + uRange.x;
+    float s = uSwell * smoothstep(0.4, 3.0, -bed) * fadeW;
+    vec2 q0 = w.xz; float sharp = 0.0;
+    #define STORM_WAVE(D, A, K, S) { float ph = dot(D, q0) * K + uTime * S; h += A * s * sin(ph); g += A * s * K * cos(ph) * D; w.xz += 0.75 / 3.0 / K * s * cos(ph) * D; sharp += sin(ph) / 3.0; }
+    STORM_WAVE(vec2(0.9285, 0.3714), 0.34, 0.27, 1.63)
+    STORM_WAVE(vec2(0.5547, 0.8321), 0.24, 0.41, 2.01)
+    STORM_WAVE(vec2(0.9806, -0.1961), 0.15, 0.66, 2.54)
+    vCrest = s * sharp;
+  }
   w.y += h * fadeW;
   vWorld = w.xyz;
   vNormal = normalize(vec3(-g.x * fadeW, 1.0, -g.y * fadeW));
@@ -43,8 +62,12 @@ uniform float uOuter;
 uniform vec4 uRipple[6]; // x, z, instante de inicio, intensidad
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
+uniform float uRain;
 varying vec3 vWorld;
 varying vec3 vNormal;
+varying float vCrest;
+${HASH_GLSL}
+${RIPPLE_GLSL}
 
 void main() {
   float dist0 = length(cameraPosition.xz - vWorld.xz);
@@ -57,6 +80,8 @@ void main() {
   vec3 fn = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   if (fn.y < 0.0) fn = -fn;
   vec3 N = normalize(mix(vNormal, fn, 0.55));
+  // impactos de la lluvia en el mar: las mismas ondas que en los charcos
+  if (uRain > 0.0 && dist0 < 45.0) { vec2 rr = rainRipples(vWorld.xz, uTime, uRain) * (1.0 - smoothstep(18.0, 45.0, dist0)); N = normalize(N + vec3(rr.x, 0.0, rr.y) * 0.35); }
   vec3 V = normalize(cameraPosition - vWorld);
   // estilo BotW: el color va por bandas de profundidad (con el borde ondulado) en vez de un degradado continuo
   float dq = smoothstep(0.0, 4.5, depth + sin(vWorld.x * 0.9 + uTime * 0.4) * sin(vWorld.z * 0.8 - uTime * 0.3) * 0.35);
@@ -88,6 +113,7 @@ void main() {
       foam = max(foam, ring * (1.0 - age / 2.6) * uRipple[i].w);
     }
   }
+  foam = max(foam, smoothstep(0.52, 0.8, vCrest + n * 0.1) * 0.8); // borreguitos en las crestas de tormenta
   foam = smoothstep(0.4, 0.55, foam); // espuma de borde nítido
   col = mix(col, vec3(0.2 + 0.8 * uLight), foam * 0.9);
 
@@ -104,8 +130,17 @@ const WAVES: [number, number, number, number, number][] = [[1, 0.3, 0.16, 0.35, 
 export function waveHeight(x: number, z: number, t: number): number {
   let h = 0;
   for (let i = 0; i < WAVES.length; i++) { const w = WAVES[i], l = Math.hypot(w[0], w[1]); h += w[2] * Math.sin(((w[0] * x + w[1] * z) / l) * w[3] + t * w[4]); }
+  if (swell > 0) {
+    const s = swell * THREE.MathUtils.smoothstep(-heightAt(x, z), 0.4, 3);
+    if (s > 0) for (const [dx, dz, a, k, v] of STORM_WAVES) h += a * s * Math.sin((dx * x + dz * z) * k + t * v);
+  }
   return h;
 }
+/** Oleaje de tormenta (las mismas olas que STORM_WAVE en el vertex shader, sin su desplazamiento lateral). */
+const STORM_WAVES: [number, number, number, number, number][] = [[0.9285, 0.3714, 0.34, 0.27, 1.63], [0.5547, 0.8321, 0.24, 0.41, 2.01], [0.9806, -0.1961, 0.15, 0.66, 2.54]];
+let swell = 0, rainOnSea = 0;
+/** Fuerza del oleaje y de la lluvia sobre el mar (0–1); los pone src/storm. */
+export function setSwell(s: number, rain: number) { swell = s; rainOnSea = rain; }
 
 export interface WaterEnv { sunDir: THREE.Vector3; sunColor: THREE.Color; zenith: THREE.Color; horizon: THREE.Color; light: number }
 
@@ -165,6 +200,8 @@ export function buildWater(sunDir: THREE.Vector3): Water {
     uZenith: { value: new THREE.Color('#6fb7ee') },
     uHorizon: { value: new THREE.Color('#cfe6f3') },
     uLight: { value: 1 },
+    uSwell: { value: 0 },
+    uRain: { value: 0 },
     uOuter: { value: 0 },
     uRipple: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -99, 0)) },
     uSunDir: { value: sunDir.clone() },
@@ -195,7 +232,7 @@ export function buildWater(sunDir: THREE.Vector3): Water {
     },
     update(t, center, env) {
       for (const u of all) {
-        u.uTime.value = t;
+        u.uTime.value = t; u.uSwell.value = swell; u.uRain.value = rainOnSea;
         u.uSunDir.value.copy(env.sunDir);
         u.uSunColor.value.copy(env.sunColor);
         u.uZenith.value.copy(env.zenith);

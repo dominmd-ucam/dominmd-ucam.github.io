@@ -106,7 +106,7 @@ export function buildLife(scene: THREE.Scene, gullCount = 60): Life {
       cloudMat.color.copy(tmp);
       cloudMat.emissive.copy(tmp);
       cloudMat.emissiveIntensity = 0.45 - night * 0.3;
-      for (const c of clouds) { c.g.position.x += c.speed * dt; if (c.g.position.x > 260) c.g.position.x = -260; }
+      for (const c of clouds) { c.g.visible = night < 0.6; c.g.position.x += c.speed * dt; if (c.g.position.x > 260) c.g.position.x = -260; }
 
       flock.update(t, dt);
 
