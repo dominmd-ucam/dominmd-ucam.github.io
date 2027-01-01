@@ -235,6 +235,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c9a0; col
 .acts .hex.big { width: 68px; }
 .acts .hex.on { background: var(--coral); color: var(--foam); }
 @media (pointer: coarse) { .acts { display: flex; } }
+/* en táctil, botones translúcidos como en los juegos de móvil: se ve la isla a través */
+@media (pointer: coarse) {
+  .acts .hex { background: rgba(255, 250, 240, .34); color: var(--foam); filter: drop-shadow(0 2px 3px rgba(8, 30, 38, .35)); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  .acts .hex:active, .acts .hex.on { background: rgba(255, 122, 89, .78); color: var(--foam); }
+  .acts .hex svg { filter: drop-shadow(0 1px 1px rgba(8, 30, 38, .45)); }
+  /* correr encima de saltar: en pantallas estrechas no tapa el contador ni el cartel de «Hablar con…» */
+  .acts { display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: end; justify-items: center; }
+  .acts #runBtn { grid-area: 1 / 2; }
+  .acts #crouchBtn { grid-area: 2 / 1; }
+  .acts #jumpBtn { grid-area: 2 / 2; }
+}
 #joy i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; background: rgba(255, 250, 240, .8); transform: translate(-50%, -50%); clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); }
 #debug { position: fixed; right: 16px; top: calc(max(14px, env(safe-area-inset-top)) + 64px); z-index: 60; padding: 6px 10px; font: 11.5px/1.45 ui-monospace, Consolas, monospace; color: #d6ffe6; background: rgba(8, 30, 38, .72); border-radius: 6px; white-space: pre; text-align: right; pointer-events: none; font-variant-numeric: tabular-nums; }
 #debug b { font-size: 20px; line-height: 1.1; color: #fff; }
