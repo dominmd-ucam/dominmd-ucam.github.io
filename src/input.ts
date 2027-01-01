@@ -20,6 +20,7 @@ export class Input {
   onEscape: () => void = () => {};
 
   private keys = new Set<string>();
+  private runHeld = false;
   private stick = { id: -1, ox: 0, oy: 0, x: 0, y: 0, over: 0 };
   private look = { id: -1, x: 0, y: 0 };
   private joy = document.getElementById('joy') as HTMLElement;
@@ -47,6 +48,11 @@ export class Input {
     });
     press('jumpBtn', () => { this.jump = true; });
     press('crouchBtn', () => this.toggleCrouch());
+    // correr: se mantiene pulsado (como Mayús)
+    const run = document.getElementById('runBtn');
+    const runOff = () => { this.runHeld = false; run?.classList.remove('on'); };
+    press('runBtn', () => { this.runHeld = true; run?.classList.add('on'); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave'] as const) run?.addEventListener(ev, runOff);
 
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
@@ -93,7 +99,7 @@ export class Input {
     document.getElementById('crouchBtn')?.classList.toggle('on', this.crouch);
   }
 
-  private sprintHeld() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.stick.id >= 0 && this.stick.over > 1.5); }
+  private sprintHeld() { return this.runHeld || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.stick.id >= 0 && this.stick.over > 1.5); }
 
   update() {
     let x = 0, y = 0;

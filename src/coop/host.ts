@@ -3,34 +3,24 @@ import * as THREE from 'three';
 import qrcode from 'qrcode-generator';
 import { Player, type Controls } from '../player';
 import { Avatar } from '../avatar/avatar';
-import { randomConfig } from '../avatar/config';
+import { randomConfig, type AvatarConfig } from '../avatar/config';
 import type { Obstacle } from '../world/props';
 import { applyDeadzone } from '../deadzone';
 import { GUEST_COLORS } from './colors';
-import { openRoom, newCode, cleanCode, hasRelay, type Link, type LinkKind, type PadMsg, type HostMsg, type Room } from './link';
+import { openRoom, newCode, cleanCode, hasRelay, type Link, type LinkKind, type PadMsg, type HostMsg, type Room, type Mate, type Snap } from './link';
+import { Puppet, nameTag, snapOf } from './puppet';
+import { visitorName } from '../net/api';
+import { t as tl } from '../i18n';
 
 const MAX_GUESTS = 4;
 /** sin noticias del mando durante este tiempo, el invitado se va (el mando manda la entrada 10 veces por segundo) */
 const TIMEOUT_MS = 6000;
+/** cada cuánto se manda a quien juega en su pantalla dónde está cada uno (15 veces por segundo) */
+const WORLD_MS = 66;
+/** color del anfitrión en las pantallas de los demás */
+const HOST_COLOR = '#ff7a59';
 
 const QR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="3,3 10,3 10,10 3,10" fill="#0f3440"/><polygon points="5,5 8,5 8,8 5,8" fill="#fffaf0"/><polygon points="14,3 21,3 21,10 14,10" fill="#0f3440"/><polygon points="16,5 19,5 19,8 16,8" fill="#fffaf0"/><polygon points="3,14 10,14 10,21 3,21" fill="#0f3440"/><polygon points="5,16 8,16 8,19 5,19" fill="#fffaf0"/><polygon points="14,14 17,14 17,17 14,17" fill="#ff7a59"/><polygon points="18,18 21,18 21,21 18,21" fill="#ff7a59"/><polygon points="18,14 21,14 21,16 18,16" fill="#1fb5b0"/><polygon points="14,18 16,18 16,21 14,21" fill="#1fb5b0"/></svg>';
-
-function nameTag(text: string, color: string): THREE.Sprite {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
-  const g = c.getContext('2d')!;
-  g.fillStyle = 'rgba(15,52,64,.8)';
-  g.beginPath(); g.roundRect(4, 8, 248, 48, 24); g.fill();
-  g.fillStyle = color; g.beginPath(); g.arc(34, 32, 11, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#fbf7ee'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  let size = 28;
-  do { g.font = `700 ${size}px Fredoka, system-ui, sans-serif`; size -= 2; } while (g.measureText(text).width > 180 && size > 12);
-  g.fillText(text, 140, 33);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
-  s.scale.set(2.2, 0.55, 1);
-  s.position.y = 2.25;
-  return s;
-}
 
 /** Entrada de un invitado: la última que mandó su mando. Cumple lo que Player lee de Input. */
 class RemoteControls implements Controls {
@@ -60,8 +50,13 @@ class RemoteControls implements Controls {
 interface Guest {
   link: Link<PadMsg, HostMsg>;
   n: number; name: string; color: string;
-  player: Player; controls: RemoteControls;
-  avatar: Avatar | null; tag: THREE.Sprite;
+  /** mando: su personaje se mueve aquí con `player` y `controls`. En su pantalla (`solo`): aquí solo se dibuja con `puppet`. */
+  solo: boolean;
+  player: Player | null; controls: RemoteControls;
+  puppet: Puppet | null;
+  avatar: Avatar | null; tag: THREE.Sprite | null;
+  /** su avatar, para enseñárselo a los que juegan en su pantalla */
+  cfg: AvatarConfig | null;
   seen: number; lastState: string;
 }
 
@@ -77,11 +72,15 @@ export class Coop {
   private panel = document.createElement('aside');
   private btn = document.createElement('button');
   private fp = new THREE.Vector3();
+  private worldT = 0;
+  private hostLook = '';
+  private lookT = 0;
   /** distancia extra de cámara para que quepan todos */
   spread = 0;
   onChange: (n: number) => void = () => {};
 
-  constructor(private scene: THREE.Scene, private obstacles: Obstacle[], private host: THREE.Object3D) {
+  /** `me` es el jugador del anfitrión y `mine` su entrada (para contar a los demás si va agachado o esprintando). */
+  constructor(private scene: THREE.Scene, private obstacles: Obstacle[], private me: Player, private mine: Controls) {
     this.btn.className = 'hex';
     this.btn.id = 'coopBtn';
     this.btn.setAttribute('aria-label', 'Invitar jugadores');
@@ -97,13 +96,13 @@ export class Coop {
       <div class="coop-card facet">
         <button class="coop-x" aria-label="Cerrar">✕</button>
         <h2>Invita a jugar</h2>
-        <p class="coop-sub">Escanea el código con el móvil: se convierte en un mando y aparece un personaje nuevo en la isla.</p>
+        <p class="coop-sub">Escanea el código con el móvil y elige: usarlo de mando para jugar en esta pantalla, o jugar en el propio móvil con su cámara, en la misma isla.</p>
         <div class="coop-qr" aria-live="polite"><span>Abriendo la sala…</span></div>
         <p class="coop-code">Sala <b>·····</b></p>
         <div class="coop-row"><input class="coop-url" readonly aria-label="Dirección del mando"><button class="coop-copy">Copiar</button></div>
         <p class="coop-status" role="status"></p>
         <ul class="coop-list"></ul>
-        <p class="coop-foot">Hasta ${MAX_GUESTS} invitados. El móvil necesita internet; los datos van directos entre el móvil y este PC.${hasRelay ? '' : ' Para que conecte, ponlo en la misma wifi que este PC (con datos móviles no suele funcionar).'}</p>
+        <p class="coop-foot">Hasta ${MAX_GUESTS} invitados. El móvil necesita internet; los datos van directos entre el móvil y este dispositivo.${hasRelay ? '' : ' Para que conecte, ponlo en la misma wifi que este PC (con datos móviles no suele funcionar).'}</p>
       </div>`;
     document.getElementById('game')?.append(this.panel);
     this.panel.querySelector('.coop-x')!.addEventListener('click', () => this.toggle(false));
@@ -188,50 +187,65 @@ export class Coop {
     if (m.t === 'hola') {
       if (g) return;
       if (this.guests.size >= MAX_GUESTS) { link.send({ t: 'lleno' }); setTimeout(() => link.close(), 300); return; }
-      this.add(link, String(m.name ?? '').trim().slice(0, 16) || 'Invitado', m.color);
+      this.add(link, String(m.name ?? '').trim().slice(0, 16) || 'Invitado', m.color, m.solo === true, m.look);
     } else if (!g) return;
-    else if (m.t === 'in') g.controls.apply(m);
-    else if (m.t === 'look') void this.dress(g);
-    else if (m.t === 'adios') link.close();
+    else if (m.t === 'in') { if (!g.solo) g.controls.apply(m); }
+    else if (m.t === 'yo') { if (g.puppet && Array.isArray(m.s) && m.s.length === 7 && m.s.every(Number.isFinite)) g.puppet.push(m.s, performance.now()); }
+    else if (m.t === 'look') {
+      if (!g.solo) void this.dress(g);
+      else if (g.puppet) { g.puppet.setLook(m.cfg); g.cfg = m.cfg as AvatarConfig; this.roster(); }
+    } else if (m.t === 'adios') link.close();
   }
 
-  private add(link: Link<PadMsg, HostMsg>, name: string, wanted: string) {
+  private add(link: Link<PadMsg, HostMsg>, name: string, wanted: string, solo: boolean, look: unknown) {
     const used = new Set([...this.guests.values()].map((g) => g.color));
     const color = GUEST_COLORS.includes(wanted) && !used.has(wanted) ? wanted : GUEST_COLORS.find((c) => !used.has(c)) ?? GUEST_COLORS[0];
     let n = 1;
     while ([...this.guests.values()].some((g) => g.n === n)) n++;
-    const player = new Player(this.obstacles, this.spawnPoint());
-    const tag = nameTag(name, color);
-    player.group.add(tag);
-    this.scene.add(player.group);
-    const g: Guest = { link, n, name, color, player, controls: new RemoteControls(), avatar: null, tag, seen: performance.now(), lastState: '' };
+    const at = this.spawnPoint();
+    const g: Guest = { link, n, name, color, solo, player: null, controls: new RemoteControls(), puppet: null, avatar: null, tag: null, cfg: null, seen: performance.now(), lastState: '' };
+    if (solo) {
+      // juega en su pantalla: aquí solo se dibuja lo que cuenta su móvil
+      g.puppet = new Puppet(this.scene, name, color);
+      g.puppet.setLook(look);
+      g.cfg = look as AvatarConfig;
+    } else {
+      g.player = new Player(this.obstacles, at);
+      g.tag = nameTag(name, color);
+      g.player.group.add(g.tag);
+      this.scene.add(g.player.group);
+    }
     this.guests.set(link, g);
-    link.send({ t: 'dentro', n, color });
-    void this.dress(g);
+    link.send({ t: 'dentro', n, color, at });
+    if (!solo) void this.dress(g);
     this.refresh();
-    this.status(`¡${name} se ha unido!`);
+    this.roster();
+    this.status(solo ? `¡${name} se ha unido desde su móvil!` : `¡${name} se ha unido!`);
   }
 
   /** Avatar modular con ropa al azar del color del invitado (mientras carga se ve el muñeco de respaldo). */
   private async dress(g: Guest) {
+    if (!g.player) return;
     const cfg = randomConfig();
     cfg.parts.Outfit = null;
     cfg.parts.Top ??= 0;
     cfg.colors.Top = g.color;
+    g.cfg = cfg;
+    this.roster();
     try {
       if (!g.avatar) {
         const a = await Avatar.create();
         if (!this.guests.has(g.link)) return; // se fue mientras cargaba
         g.avatar = a;
         await a.apply(cfg);
-        g.player.attachAvatar(a);
+        g.player!.attachAvatar(a);
       } else await g.avatar.apply(cfg);
     } catch (e) { console.warn('coop: avatar del invitado no disponible', e); }
   }
 
   /** Junto al anfitrión, en un hueco libre de obstáculos (si no, en su mismo sitio, que seguro que lo está). */
   private spawnPoint(): [number, number] {
-    const p = this.host.position;
+    const p = this.me.group.position;
     for (let i = 0; i < 12; i++) {
       const a = this.guests.size * 1.3 + i * 0.9, r = 1.6 + (i > 5 ? 1 : 0);
       const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
@@ -244,9 +258,11 @@ export class Coop {
     const g = this.guests.get(link);
     if (!g) return;
     this.guests.delete(link);
-    this.scene.remove(g.player.group);
-    (g.tag.material as THREE.SpriteMaterial).map?.dispose();
+    if (g.player) this.scene.remove(g.player.group);
+    if (g.tag) (g.tag.material as THREE.SpriteMaterial).map?.dispose();
+    g.puppet?.dispose();
     this.refresh();
+    this.roster();
     this.status(`${g.name} ha salido`);
   }
 
@@ -261,7 +277,7 @@ export class Coop {
     list.replaceChildren(...[...this.guests.values()].map((g) => {
       const li = document.createElement('li');
       li.innerHTML = `<i style="background:${g.color}"></i><span></span><button>Echar</button>`;
-      li.querySelector('span')!.textContent = `J${g.n + 1} · ${g.name}`;
+      li.querySelector('span')!.textContent = `J${g.n + 1} · ${g.name}${g.solo ? ' · 📱 en su móvil' : ''}`;
       li.querySelector('button')!.addEventListener('click', () => this.kick(g));
       return li;
     }));
@@ -276,22 +292,60 @@ export class Coop {
     const now = performance.now();
     for (const g of this.guests.values()) {
       if (now - g.seen > TIMEOUT_MS) { g.link.close(); continue; }
+      if (g.puppet) { g.puppet.update(dt, t, now); continue; }
+      if (!g.player) continue;
       if (now - g.seen > 1000) g.controls.stop(); // el mando se ha dormido: que no siga andando solo
       g.controls.yaw = yaw;
       g.player.update(dt, g.controls, t);
       const state = `${g.controls.crouch ? 1 : 0}${g.player.swimming ? 1 : 0}`;
       if (state !== g.lastState) { g.lastState = state; g.link.send({ t: 'estado', crouch: g.controls.crouch, swim: g.player.swimming }); }
     }
+    this.broadcast(now);
+  }
+
+  /** ¿Hay alguien jugando en su propia pantalla? (solo entonces se manda el mundo) */
+  private get soloCount() { let n = 0; for (const g of this.guests.values()) if (g.solo) n++; return n; }
+
+  /** Cuenta a quienes juegan en su pantalla dónde está cada uno (menos ellos mismos). */
+  private broadcast(now: number) {
+    if (!this.soloCount || now - this.worldT < WORLD_MS) return;
+    this.worldT = now;
+    // el avatar del anfitrión puede cambiar (selector, editor): se mira de vez en cuando
+    if (now - this.lookT > 1000) {
+      this.lookT = now;
+      const look = JSON.stringify(this.me.avatar?.getConfig() ?? null);
+      if (look !== this.hostLook) { this.hostLook = look; this.roster(); }
+    }
+    const rows: [string, ...Snap][] = [['h', ...snapOf(this.me, this.mine.crouch, this.mine.sprint, now)]];
+    for (const g of this.guests.values()) if (g.player) rows.push(['g' + g.n, ...snapOf(g.player, g.controls.crouch, g.controls.sprint, now)]);
+    for (const g of this.guests.values()) {
+      if (!g.solo) continue;
+      // lo que ya trae su instantánea se reenvía tal cual (con la hora de su móvil no sirve: se pone la nuestra)
+      const others = rows.slice();
+      for (const o of this.guests.values()) if (o.solo && o !== g && o.puppet) { const s = o.puppet.snap(now); if (s) others.push(['g' + o.n, ...s]); }
+      g.link.send({ t: 'mundo', p: others });
+    }
+  }
+
+  /** Manda a quienes juegan en su pantalla la lista de jugadores (nombre, color y avatar). */
+  private roster() {
+    if (!this.soloCount) return;
+    const list: Mate[] = [{ id: 'h', name: visitorName() || tl('Anfitrión', 'Host'), color: HOST_COLOR, cfg: this.me.avatar?.getConfig() }];
+    for (const g of this.guests.values()) list.push({ id: 'g' + g.n, name: g.name, color: g.color, cfg: g.cfg ?? undefined });
+    for (const g of this.guests.values()) if (g.solo) g.link.send({ t: 'gente', list: list.filter((m) => m.id !== 'g' + g.n) });
   }
 
   /** Punto al que mira la cámara: el centro del grupo (o el anfitrión si juega solo). Actualiza `spread`. */
   focus(pp: THREE.Vector3): THREE.Vector3 {
     if (!this.guests.size) { this.spread += (0 - this.spread) * 0.1; return this.fp.copy(pp); }
+    // quien juega en su propia pantalla tiene su cámara: esta solo sigue a los mandos
+    const here = [...this.guests.values()].filter((g) => g.player).map((g) => g.player!.group.position);
+    if (!here.length) { this.spread += (0 - this.spread) * 0.1; return this.fp.copy(pp); }
     let x = pp.x, y = pp.y, z = pp.z, n = 1;
-    for (const g of this.guests.values()) { const p = g.player.group.position; x += p.x; y += p.y; z += p.z; n++; }
+    for (const p of here) { x += p.x; y += p.y; z += p.z; n++; }
     x /= n; y /= n; z /= n;
     let far = 0;
-    for (const g of this.guests.values()) far = Math.max(far, Math.hypot(g.player.group.position.x - x, g.player.group.position.z - z));
+    for (const p of here) far = Math.max(far, Math.hypot(p.x - x, p.z - z));
     far = Math.max(far, Math.hypot(pp.x - x, pp.z - z));
     this.spread += (Math.min(16, far * 1.1) - this.spread) * 0.1;
     // el anfitrión manda: la cámara se queda a medio camino entre él y el centro del grupo

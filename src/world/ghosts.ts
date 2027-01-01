@@ -2,10 +2,19 @@ import * as THREE from 'three';
 import { heightAt } from './terrain';
 import { waveHeight } from './water';
 import type { PeerRow } from '../net/presence';
+import { Interp } from '../net/interp';
 
 const MAX_GHOSTS = 30;
 
-interface Ghost { id: string; mat: THREE.MeshBasicMaterial; group: THREE.Group; body: THREE.Group; target: THREE.Vector3; rot: number; m: number; w: boolean; seen: number; phase: number; fade: number; label: THREE.Sprite; name: string }
+interface Ghost { id: string; mat: THREE.MeshBasicMaterial; group: THREE.Group; body: THREE.Group; track: Interp; m: number; w: boolean; seen: number; phase: number; fade: number; label: THREE.Sprite; name: string }
+
+/**
+ * La presencia manda la posición como mucho cada 120 ms y solo si cambia, así que se dibuja a cada visitante 250 ms
+ * en el pasado, interpolando entre instantáneas (x, z, giro, velocidad): se mueve con suavidad aunque los mensajes
+ * lleguen a saltos, sin el «tirón y frenazo» de perseguir la última posición.
+ */
+const track = () => new Interp({ delay: 250, angles: [2], gap: 400, maxExtra: 80 });
+const cur = [0, 0, 0, 0];
 
 function nameSprite(text: string): THREE.Sprite {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
@@ -49,7 +58,7 @@ export class Ghosts {
         this.ghosts.set(r.id, g);
         if (!this.announced) { this.announced = true; this.onFirst(); }
       }
-      g.target.set(r.x, 0, r.z); g.rot = r.r; g.m = r.m; g.w = r.w; g.seen = now;
+      g.track.push(now, [r.x, r.z, r.r, r.m], now); g.w = r.w; g.seen = now;
       if (r.name && r.name !== g.name) { g.name = r.name; this.setLabel(g, r.name); }
     }
   }
@@ -89,20 +98,18 @@ export class Ghosts {
     group.add(label);
     group.position.set(r.x, heightAt(r.x, r.z), r.z);
     this.scene.add(group);
-    return { id: r.id, mat, group, body, target: new THREE.Vector3(r.x, 0, r.z), rot: r.r, m: r.m, w: r.w, seen: 0, phase: Math.random() * 6, fade: 0, label, name: r.name };
+    group.rotation.y = r.r;
+    return { id: r.id, mat, group, body, track: track(), m: r.m, w: r.w, seen: 0, phase: Math.random() * 6, fade: 0, label, name: r.name };
   }
 
   update(dt: number, t: number, now: number) {
     for (const g of this.ghosts.values()) {
       if (now - g.seen > 6000) { this.remove(g.id); continue; } // sin noticias durante 6 s: se fue
       const p = g.group.position;
-      const k = 1 - Math.exp(-8 * dt);
-      p.x += (g.target.x - p.x) * k; p.z += (g.target.z - p.z) * k;
+      if (g.track.sample(now, cur)) { p.x = cur[0]; p.z = cur[1]; g.group.rotation.y = cur[2]; g.m = cur[3]; }
       const h = heightAt(p.x, p.z);
       const targetY = g.w ? waveHeight(p.x, p.z, t) * 0.7 - 0.85 : Math.max(h, -0.4);
       p.y += (targetY - p.y) * (1 - Math.exp(-10 * dt));
-      let d = g.rot - g.group.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
-      g.group.rotation.y += d * (1 - Math.exp(-10 * dt));
       g.phase += dt * (3 + g.m * 8);
       g.body.position.y = Math.abs(Math.sin(g.phase)) * 0.07 * Math.min(1, g.m) + Math.sin(t * 1.6 + g.phase * 0.1) * 0.04;
       g.body.rotation.x = g.w ? 0.7 : 0;

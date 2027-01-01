@@ -22,3 +22,11 @@
 .coop-list li i { width: 14px; height: 14px; border-radius: 50%; }
 .coop-list li span { flex: 1; }
 .coop-list li button { background: var(--coral-d); }
+
+/* invitado que juega en su pantalla (src/coop/guest.ts) */
+.coop-chip { position: fixed; right: 16px; top: calc(max(14px, env(safe-area-inset-top)) + 62px); z-index: 3; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 5px 6px 5px 12px; border-radius: 999px; background: rgba(15, 52, 64, .78); color: var(--foam); font: 700 13px var(--body); }
+.coop-chip i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.coop-chip span { overflow: hidden; text-overflow: ellipsis; }
+.coop-chip button { flex: none; border: 0; border-radius: 999px; padding: 4px 10px; background: rgba(255, 250, 240, .18); color: var(--foam); font: 700 12px var(--body); cursor: pointer; }
+#hud:has(.coop-chip) .online { top: calc(max(14px, env(safe-area-inset-top)) + 100px); }
+@media (max-width: 640px) { .coop-chip { top: calc(max(14px, env(safe-area-inset-top)) + 112px); } }

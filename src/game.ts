@@ -46,6 +46,7 @@ import { hasSavedConfig, loadConfig, saveConfig } from './avatar/config';
 import { AvatarUI } from './avatar/ui';
 import { CharacterSelect } from './avatar/select';
 import { Coop } from './coop/host';
+import { CoopGuest, joinCode } from './coop/guest';
 
 installToon(); // antes de compilar ningún material
 const q = detectQuality();
@@ -176,7 +177,8 @@ puzzles.onSolve = (id) => {
   else { achievements.unlock('treasure'); toasts.note(tl('¡Tesoro!', 'Treasure!'), tl('Dentro hay una gema y una nota: «Gracias por explorar la isla hasta el último rincón. Si te ha gustado, échale un vistazo a mis proyectos o escríbeme. — Domin»', 'Inside there is a gem and a note: "Thanks for exploring every corner of the island. If you liked it, have a look at my projects or drop me a line. — Domin"')); }
 };
 
-const coop = new Coop(scene, obstacles, player.group); // invitados con el móvil como mando (QR)
+// invitados por QR: con el móvil de mando o jugando en su pantalla; si esta pantalla entró por un QR, es la del invitado
+const coop = joinCode() ? new CoopGuest(scene, player, input) : new Coop(scene, obstacles, player, input);
 const post = gfx.createPost(scene, camera, q);
 post.setSun(dawn.sunDir);
 const fps = new FpsOverlay(tr(q.ultra ? 'ULTRA' : GRAPHICS_LABEL[q.tier]), tl);
