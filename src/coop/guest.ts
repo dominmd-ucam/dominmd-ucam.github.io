@@ -6,6 +6,7 @@ import { GUEST_COLORS } from './colors';
 import { joinRoom, cleanCode, JoinError, type JoinFail, type Link, type HostMsg, type PadMsg, type Mate } from './link';
 import { Puppet, snapOf } from './puppet';
 import { t as tl } from '../i18n';
+import { afterReveal } from '../assets/loader';
 
 /** Código de sala si esta pantalla entró por el QR para jugar en el propio móvil (`?unirse=CODIGO`). */
 export function joinCode(): string {
@@ -59,7 +60,10 @@ export class CoopGuest {
     this.chip.querySelector('.coop-chip-x')!.addEventListener('click', () => this.leave());
     this.chip.querySelector('.coop-chip-b')!.addEventListener('click', () => void this.connect());
     addEventListener('pagehide', () => this.link?.send({ t: 'adios' }));
-    void this.connect();
+    this.say(tl('Cargando la isla…', 'Loading the island…'));
+    // se conecta con la isla ya cargada: mientras carga, el hilo principal va tan ocupado (modelos, shaders)
+    // que la conexión directa puede caducar en móviles lentos
+    void afterReveal.then(() => this.connect());
   }
 
   /** para el contador de la interfaz (no se usa en el invitado) */

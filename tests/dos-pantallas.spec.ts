@@ -33,7 +33,7 @@ test.describe('jugar en dos pantallas', () => {
     await hudReady(page);
 
     // el PC lo lista como jugador en su móvil; el móvil dice con quién juega
-    await expect.poll(() => host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? ''), { timeout: 60_000 }).toContain('en su móvil');
+    await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil');
     await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
 
     // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
