@@ -3,9 +3,22 @@ import { fbm, groundColor, heightAt, pathCover, pathDist } from './terrain';
 import { CLOUD_GLSL } from './toon';
 import { tagTsl } from '../gfx/tag';
 
-const NEAR_FULL = 18;
+const NEAR_FULL = 18; // con la hoja completa: cuanto mayor, más lejos se convierte en la hoja ligera
 const TRAIL_N = 6;
-const TRAIL_LIFE = 3.5; // segundos que tarda la hierba pisada en levantarse // metros hasta los que se dibuja la hoja completa
+const TRAIL_LIFE = 3.5; // segundos que tarda la hierba pisada en levantarse
+/*
+ * Nivel de detalle SIN SALTOS: todo se decide hoja a hoja y de forma continua según la distancia al personaje (antes, por
+ * bloques enteros de 16 m, y al andar cambiaban de golpe: parecía un "zoom").
+ *  - cada hoja tiene un número fijo (`rank`, 0–1). A cada distancia se ve la fracción `keep(d)`; una hoja que deja de caber
+ *    encoge poco a poco hasta el suelo, y las que quedan se ensanchan para seguir cubriendo lo mismo;
+ *  - la hoja completa se transforma poco a poco en el triángulo de la hoja ligera: cuando un bloque pasa de una malla a otra
+ *    las dos dibujan exactamente lo mismo;
+ *  - el `rank` viaja en la escala Z de la instancia (1 + rank), así vale igual para WebGL y WebGPU sin atributos nuevos.
+ */
+const KEEP_NEAR = 1.4, KEEP_FAR = 0.2, KEEP_BAND = 0.4; // con 0,4 cada hoja tarda unos 7 m andando en aparecer del todo
+const LEVELS = [0.1, 0.25, 0.45, 0.7, 1]; // densidades a las que se genera un bloque
+const MARGIN = 6; // metros de adelanto: un bloque tiene sus hojas antes de que se vean
+const smooth = THREE.MathUtils.smoothstep;
 // degradado por altura: la raíz más oscura (oclusión entre hojas) y la punta más clara y amarilla, como en BotW
 const ROOT = new THREE.Color(0.5, 0.56, 0.5), MID = new THREE.Color(0.92, 0.97, 0.86), TIP = new THREE.Color(1.36, 1.3, 0.9);
 
@@ -44,6 +57,25 @@ function bladeLite(): THREE.BufferGeometry {
   return geo;
 }
 
+/** Flor silvestre: cinco pétalos y el centro, a la altura de la punta de la hierba, con un tallo fino. El color del pétalo lo pone la instancia. */
+function flowerGeo(): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const v = (x: number, y: number, z: number, r: number, g: number, b: number) => { pos.push(x, y, z); col.push(r, g, b); return pos.length / 3 - 1; };
+  const c = v(0, 1.04, 0, 1.25, 0.8, 0.1);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2, at = (o: number, r: number, y: number) => v(Math.cos(a + o) * r, y, Math.sin(a + o) * r, 1.15, 1.15, 1.15);
+    idx.push(c, at(0.55, 0.62, 1.02), at(0, 1, 0.98), c, at(0, 1, 0.98), at(-0.55, 0.62, 1.02));
+  }
+  idx.push(v(-0.12, 0, 0, 0.2, 0.35, 0.12), v(0.12, 0, 0, 0.2, 0.35, 0.12), v(0, 1, 0, 0.3, 0.5, 0.18));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(idx);
+  return geo;
+}
+const FLOWER_COLORS = ['#ffffff', '#ffe266', '#ff9ec4', '#b9a2ff', '#ffb070'].map((h) => new THREE.Color(h));
+
 /**
  * Hierba instanciada al estilo de Breath of the Wild. Cada bloque de 16 m tiene dos mallas que comparten los mismos datos de instancias:
  * la hoja completa (cerca) y la ligera (lejos). En calidad baja solo existe la ligera.
@@ -51,8 +83,9 @@ function bladeLite(): THREE.BufferGeometry {
  *  - el viento son ráfagas que recorren el campo en una dirección (las hojas inclinadas se aclaran, como las olas de hierba de BotW);
  *  - las sombras de las nubes pasan por encima igual que por el terreno;
  *  - la hierba se aparta al paso del personaje;
- *  - se genera por bloques alrededor del jugador (la isla es grande): `density` hojas por m² en los bloques cercanos, la mitad
- *    a media distancia y una cuarta parte lejos; los bloques que quedan atrás se liberan;
+ *  - se genera por bloques alrededor del jugador (la isla es grande): `density` hojas por m² cerca y cada vez menos lejos,
+ *    de forma continua (ver arriba); los bloques que quedan atrás se liberan;
+ *  - entre la hierba crecen corros de flores silvestres, con el mismo reparto procedural y el mismo fundido;
  *  - hay manchas de hierba alta (0,9–1,25 m) lejos de los caminos, que tapan lo que hay detrás;
  *  - todas las hojas se iluminan con la normal +Y por las dos caras: antes la cara trasera recibía la normal al revés y salía
  *    oscura, y eso daba el aspecto de polígonos sueltos; ahora el campo se lee como una alfombra continua;
@@ -74,10 +107,23 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
   const lastStep = new THREE.Vector3(1e9, 0, 0);
   // el vector del sol se comparte con dawn.ts (cambia con la hora); el color de la luz que atraviesa la hoja va en lineal
   const uSunDir = { value: opts.sunDir ?? new THREE.Vector3(0.5, 0.25, -0.7).normalize() }, uTrans = { value: new THREE.Color('#d8f06a') };
+  const reach = (opts.maxRing ?? (liteOnly ? 2 : 3)) * 16 + 10; // metros hasta los que hay hierba
+  const fade0 = reach * 0.3, fade1 = reach * 0.85;
+  const nearFull = opts.nearFull ?? NEAR_FULL;
+  const morph0 = nearFull * 0.45, morph1 = nearFull * 0.9; // aquí la hoja completa pasa a ser la ligera
+  /** fracción de las hojas que se ve a `d` metros (la misma función que en el shader) */
+  const keep = (d: number) => THREE.MathUtils.lerp(KEEP_NEAR, KEEP_FAR, smooth(d, fade0, fade1)) * (1 - smooth(d, fade1, reach));
+  const uFocus = { value: new THREE.Vector2() }, uFade = { value: new THREE.Vector3(fade0, fade1, reach) }, uMorph = { value: new THREE.Vector2(morph0, morph1) };
+
+  const makeMaterial = (flower: boolean) => {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
-  mat.defines = { TOON_NO_RIM: '' };
-  tagTsl(mat, 'grass', { uTime, uPlayer, uAlpha, uSunDir, uTrans, uTrail });
+  mat.defines = { TOON_NO_RIM: '', ...(flower ? { FLOWER: '' } : {}) };
+  mat.customProgramCacheKey = () => (flower ? 'flower' : 'grass');
+  tagTsl(mat, 'grass', { uTime, uPlayer, uAlpha, uSunDir, uTrans, uTrail, uFocus, uFade, uMorph }, { flower });
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFocus = uFocus;
+    sh.uniforms.uFade = uFade;
+    sh.uniforms.uMorph = uMorph;
     sh.uniforms.uTime = uTime;
     sh.uniforms.uPlayer = uPlayer;
     sh.uniforms.uTrail = uTrail;
@@ -96,17 +142,40 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
         varying float vBH;
         varying vec3 vBladeN;
         varying vec3 vWorld;
+        uniform vec2 uFocus;
+        uniform vec3 uFade;
+        uniform vec2 uMorph;
         ${CLOUD_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         // el desplazamiento se calcula en el mundo y se pasa al espacio de la hoja: así sombras y niebla usan la hoja ya doblada
         mat3 bm = mat3(instanceMatrix);
         vec2 ip = instanceMatrix[3].xz;
-        float bladeH = length(bm[1]);
+        // detalle continuo: cuánto se ve esta hoja a su distancia del personaje
+        float zs = length(bm[2]);
+        float rank = zs - 1.0;
+        float fd = distance(ip, uFocus);
+        float keep = mix(${KEEP_NEAR.toFixed(2)}, ${KEEP_FAR.toFixed(2)}, smoothstep(uFade.x, uFade.y, fd)) * (1.0 - smoothstep(uFade.y, uFade.z, fd));
+        float grow = clamp((keep - rank) / ${KEEP_BAND.toFixed(2)}, 0.0, 1.0);
+        float wide = mix(1.7, 1.0, min(keep, 1.0)) * sqrt(grow);
+        float morph = smoothstep(uMorph.x, uMorph.y, fd);
+        #ifdef FLOWER
+          transformed.z *= length(bm[0]) / zs;
+          transformed.xz *= wide;
+          transformed.y *= grow;
+        #else
+          transformed.x = mix(transformed.x, sign(transformed.x) * 0.4 * (1.0 - position.y), morph) * wide;
+          transformed.z = mix(transformed.z, 0.24 * position.y, morph) * grow / zs;
+          transformed.y *= grow;
+          vColor.rgb = mix(vColor.rgb, mix(vec3(${ROOT.toArray().join(', ')}), vec3(${TIP.toArray().join(', ')}), position.y) * instanceColor.rgb, morph);
+        #endif
+        float bladeH = length(bm[1]) * grow;
         float bend = position.y * position.y;
         const vec2 windDir = vec2(0.8, 0.6);
         float along = dot(ip, windDir);
-        float gust = 0.5 + 0.5 * sin(along * 0.11 - uTime * 0.85);           // ráfaga ancha que cruza la isla
-        float wave = 0.5 + 0.5 * sin(along * 0.8 - uTime * 2.3 + ip.y * 0.15); // ondas cortas dentro de la ráfaga
+        // ráfagas: ruido que se desplaza con el viento (antes senos: franjas rectas y regulares)
+        float gn = cloudNoise((ip - windDir * uTime * 6.5) * 0.085);
+        float gust = smoothstep(0.2, 0.8, gn);
+        float wave = 0.5 + 0.5 * sin(along * 0.8 - uTime * 2.3 + gn * 7.0); // ondas cortas dentro de la ráfaga
         float sway = (0.2 + 0.8 * gust) * (0.45 + 0.55 * wave);
         vec2 off = windDir * sway * 0.38 + vec2(-windDir.y, windDir.x) * sin(uTime * 1.7 + ip.x * 1.3 + ip.y * 0.7) * 0.06;
         vec2 dp = ip - uPlayer.xz;
@@ -135,6 +204,8 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
       // sombra: un solo punto por hoja (a media altura), así la hoja no queda medio al sol y medio a la sombra
       .replace('#include <shadowmap_vertex>', `{
         vec4 worldPosition = modelMatrix * instanceMatrix * vec4(0.0, 0.5, 0.0, 1.0);
+        // lejos no se mira la sombra: las hojas van dejando de hacerlo una a una (se sacan del mapa de sombra)
+        if (fract(rank * 977.13) < morph) worldPosition.y += 2000.0;
         #include <shadowmap_vertex>
       }`);
     sh.fragmentShader = sh.fragmentShader
@@ -164,17 +235,24 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
         }
         gl_FragColor.a = uAlpha;`);
   };
+  return mat;
+  };
+  const mat = makeMaterial(false), flowerMat = makeMaterial(true), geoFlower = flowerGeo();
 
   const CELL = 16;
-  /** fracción de la densidad según el anillo de bloques (distancia de Chebyshev al bloque del jugador): 0–1, 2, 3 */
-  const RING_FRAC = [1, 1, 0.5, 0.22, 0.12]; // el anillo 4 solo existe en ultra
-  const MAX_RING = opts.maxRing ?? (liteOnly ? 2 : 3);
-  const nearFull = opts.nearFull ?? NEAR_FULL;
   const widthMul = opts.widthMul ?? 1;
   const group = new THREE.Group();
-  interface Cell { cx: number; cz: number; gen: number; full: number; far: THREE.InstancedMesh; near: THREE.InstancedMesh | null; center: THREE.Vector3 }
+  interface Cell { cx: number; cz: number; gen: number; ranks: Float32Array; flowerRanks: Float32Array; far: THREE.InstancedMesh; near: THREE.InstancedMesh | null; flowers: THREE.InstancedMesh | null }
   const cells = new Map<string, Cell>();
   const key = (cx: number, cz: number) => `${cx},${cz}`;
+  /** distancia en planta desde (x, z) al punto más cercano del bloque */
+  const nearDist = (cx: number, cz: number, x: number, z: number) => Math.hypot(Math.max(cx * CELL - x, 0, x - (cx + 1) * CELL), Math.max(cz * CELL - z, 0, z - (cz + 1) * CELL));
+  /** cuántas instancias (ordenadas por rank) caben en la fracción `f` */
+  const countBelow = (ranks: Float32Array, f: number) => {
+    let a = 0, b = ranks.length;
+    while (a < b) { const m = (a + b) >> 1; if (ranks[m] < f) a = m + 1; else b = m; }
+    return a;
+  };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const col = new THREE.Color();
 
@@ -209,19 +287,34 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
     return gridTall[k00] * w00 + gridTall[k10] * w10 + gridTall[k01] * w01 + gridTall[k11] * w11;
   }
 
+  /** Malla instanciada con sus matrices y colores. */
+  function instanced(geo: THREE.BufferGeometry, material: THREE.Material, mats: number[], cols: number[]) {
+    const count = cols.length / 3;
+    const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, count));
+    mesh.instanceMatrix.array.set(mats);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(3, cols.length)).fill(1), 3);
+    (mesh.instanceColor.array as Float32Array).set(cols);
+    mesh.count = count;
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere!.radius += 1.2; // margen para el movimiento del viento
+    group.add(mesh);
+    return mesh;
+  }
+
   /**
-   * Crea (o rehace con más hojas) el bloque (cx, cz) para el anillo `ring`. Determinista: el mismo bloque sale siempre igual.
+   * Crea (o rehace con más hojas) el bloque (cx, cz) con la fracción `frac` de la densidad. Determinista: el mismo bloque sale
+   * siempre igual, y al rehacerlo las hojas que ya estaban no se mueven (solo se añaden otras con `rank` mayor).
    * Es un generador: se pausa cada 400 hojas para repartir el trabajo entre fotogramas (antes un bloque entero podía tardar más
    * que el presupuesto y dar un tirón al cruzar de bloque, sobre todo en móvil). La inclinación del suelo sale de la rejilla:
    * una llamada a heightAt por hoja en vez de cinco.
    */
-  function* build(cx: number, cz: number, ring: number): Generator<void, void, void> {
+  function* build(cx: number, cz: number, frac: number): Generator<void, void, void> {
     let seed = (cx * 73856093) ^ (cz * 19349663) ^ 0x5bd1e995;
     const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     const x0 = cx * CELL, z0 = cz * CELL;
     fillGrid(x0, z0);
-    const tries = Math.round(density * CELL * CELL * RING_FRAC[ring]);
-    const mats: number[] = [], cols: number[] = [];
+    const total = Math.round(density * CELL * CELL), tries = Math.round(total * frac);
+    const mats: number[] = [], cols: number[] = [], ranks: number[] = [];
     for (let n = 0; n < tries; n++) {
       if (n % 400 === 399) yield;
       const u = rnd(), v = rnd(), x = x0 + u * CELL, z = z0 + v * CELL, h = heightAt(x, z);
@@ -230,56 +323,76 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
       if (sampledNy < 0.8) continue; // en las rocas no crece
       const tall = tallness > rnd() * 0.6 + 0.3;
       const hh = tall ? 0.9 + rnd() * 0.35 : 0.34 + rnd() * 0.36;
+      const rank = n / total;
       p.set(x, h - 0.02, z);
       q.setFromAxisAngle(up, rnd() * Math.PI * 2);
-      sc.set((tall ? 0.075 + rnd() * 0.03 : 0.05 + rnd() * 0.025) * widthMul, hh, 1); // hojas finas: 7–10 veces más altas que anchas
+      sc.set((tall ? 0.075 + rnd() * 0.03 : 0.05 + rnd() * 0.025) * widthMul, hh, 1 + rank); // hojas finas: 7–10 veces más altas que anchas
       m4.compose(p, q, sc);
       mats.push(...m4.elements);
+      ranks.push(rank);
       // cada hoja algo distinta de sus vecinas (lo que en la demo de Smyth da la textura) y manchas secas/jugosas a lo grande
       const dry = THREE.MathUtils.smoothstep(sampledPatch, 0.42, 0.62);
       col.offsetHSL((rnd() - 0.5) * 0.035 - dry * 0.025, 0.03 - dry * 0.05, (rnd() - 0.5) * 0.11 + dry * 0.03 + (tall ? -0.03 : 0));
       cols.push(col.r, col.g, col.b);
     }
-    const count = cols.length / 3;
+    // flores: corros donde lo dice el ruido, con un color dominante en cada zona
+    const fm: number[] = [], fc: number[] = [], franks: number[] = [];
+    const flowerTries = Math.round(CELL * CELL * 2.2);
+    for (let n = 0; n < flowerTries; n++) {
+      if (n % 200 === 199) yield;
+      const x = x0 + rnd() * CELL, z = z0 + rnd() * CELL, size = rnd(), turn = rnd(), tone = rnd();
+      if (fbm(x * 0.16 + 31, z * 0.16 - 17) < 0.6 || pathCover(x, z) > 0.2) continue;
+      const h = heightAt(x, z);
+      if (h < 1.15 || Math.abs(heightAt(x + 0.4, z) - h) > 0.25 || Math.abs(heightAt(x, z + 0.4) - h) > 0.25) continue;
+      const rank = n / flowerTries;
+      p.set(x, h - 0.02, z);
+      q.setFromAxisAngle(up, turn * Math.PI * 2);
+      sc.set(0.045 + size * 0.035, 0.34 + size * 0.22, 1 + rank);
+      m4.compose(p, q, sc);
+      fm.push(...m4.elements);
+      franks.push(rank);
+      const pick = Math.floor(fbm(x * 0.05 - 9, z * 0.05 + 4) * 11 + (tone < 0.15 ? 1 : 0));
+      const fcol = FLOWER_COLORS[((pick % FLOWER_COLORS.length) + FLOWER_COLORS.length) % FLOWER_COLORS.length];
+      fc.push(fcol.r, fcol.g, fcol.b);
+    }
     const old = cells.get(key(cx, cz));
     if (old) dispose(old); // el bloque anterior se quita al final: así no hay huecos mientras se rehace
-    const far = new THREE.InstancedMesh(geoLite, mat, Math.max(1, count));
-    far.instanceMatrix.array.set(mats);
-    far.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(3, cols.length)).fill(1), 3);
-    (far.instanceColor.array as Float32Array).set(cols);
-    far.count = count;
-    far.computeBoundingSphere();
-    far.boundingSphere!.radius += 1.2; // margen para el movimiento del viento
-    group.add(far);
+    const far = instanced(geoLite, mat, mats, cols);
     let near: THREE.InstancedMesh | null = null;
     if (geoFull) {
-      near = new THREE.InstancedMesh(geoFull, mat, Math.max(1, count));
+      near = new THREE.InstancedMesh(geoFull, mat, Math.max(1, ranks.length));
       near.instanceMatrix = far.instanceMatrix; near.instanceColor = far.instanceColor; // mismos datos, otra geometría
-      near.count = count;
+      near.count = ranks.length;
       near.boundingSphere = far.boundingSphere!.clone();
       near.receiveShadow = receiveShadow; // solo de cerca: lejos la sombra apenas se ve y es lo que más cuesta por píxel
       group.add(near);
     }
-    cells.set(key(cx, cz), { cx, cz, gen: ring, full: count, far, near, center: new THREE.Vector3(x0 + CELL / 2, 0, z0 + CELL / 2) });
+    const flowers = franks.length ? instanced(geoFlower, flowerMat, fm, fc) : null;
+    cells.set(key(cx, cz), { cx, cz, gen: frac, ranks: Float32Array.from(ranks), flowerRanks: Float32Array.from(franks), far, near, flowers });
   }
   function dispose(c: Cell) {
     group.remove(c.far); c.far.dispose();
     if (c.near) { group.remove(c.near); c.near.dispose(); }
+    if (c.flowers) { group.remove(c.flowers); c.flowers.dispose(); }
     cells.delete(key(c.cx, c.cz));
   }
 
-  let pcx = 1e9, pcz = 1e9;
-  let job: Generator<void, void, void> | null = null, jobRing = 0;
-  const queue: [number, number, number][] = [];
+  let planX = 1e9, planZ = 1e9;
+  let job: Generator<void, void, void> | null = null, jobKey = '', jobDist = 0;
+  const queue: [number, number, number, number][] = []; // cx, cz, fracción, distancia
   /** Bloques que faltan o que necesitan más hojas, ordenados del más cercano al más lejano. */
-  function plan(cx: number, cz: number) {
+  function plan(x: number, z: number) {
     queue.length = 0;
-    for (const c of [...cells.values()]) if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) > MAX_RING + 1) dispose(c);
-    for (let dz = -MAX_RING; dz <= MAX_RING; dz++) for (let dx = -MAX_RING; dx <= MAX_RING; dx++) {
-      const ring = Math.max(Math.abs(dx), Math.abs(dz)), c = cells.get(key(cx + dx, cz + dz));
-      if (!c || RING_FRAC[c.gen] < RING_FRAC[ring]) queue.push([cx + dx, cz + dz, ring]);
+    for (const c of [...cells.values()]) if (nearDist(c.cx, c.cz, x, z) > reach + 2 * CELL) dispose(c);
+    const r = reach + MARGIN;
+    for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
+      const d = nearDist(cx, cz, x, z);
+      if (d >= r) continue;
+      const need = keep(Math.max(0, d - MARGIN));
+      const frac = LEVELS.find((l) => l >= need) ?? 1, c = cells.get(key(cx, cz));
+      if (!c || c.gen < frac) queue.push([cx, cz, frac, d]);
     }
-    queue.sort((a, b) => a[2] - b[2]);
+    queue.sort((a, b) => a[3] - b[3]);
   }
 
   return {
@@ -300,29 +413,31 @@ export function buildGrass(density: number, liteOnly = false, receiveShadow = fa
       }
       const focus = player ?? cam;
       if (!focus) return;
-      const cx = Math.floor(focus.x / CELL), cz = Math.floor(focus.z / CELL);
-      if (cx !== pcx || cz !== pcz) { pcx = cx; pcz = cz; plan(cx, cz); }
-      // los bloques se generan poco a poco (unos 6 ms por fotograma) para no dar tirones; el primero de cada vez siempre
+      const { x, z } = focus;
+      uFocus.value.set(x, z);
+      if (Math.hypot(x - planX, z - planZ) > 2) { planX = x; planZ = z; plan(x, z); }
+      // los bloques se generan poco a poco (unos 4 ms por fotograma) para no dar tirones; los que rodean al personaje, de golpe
+      // (al empezar, detrás de la pantalla de carga)
       const t0 = performance.now();
-      // al empezar, los 9 bloques de alrededor se generan de golpe (detrás de la pantalla de carga); después, 4 ms por fotograma como mucho
       for (;;) {
         if (!job) {
-          if (!queue.length) break;
-          const [x, z, r] = queue.shift()!;
-          job = build(x, z, r); jobRing = r;
+          const next = queue.shift();
+          if (!next) break;
+          const [cx, cz, frac, d] = next;
+          if ((cells.get(key(cx, cz))?.gen ?? 0) >= frac) continue;
+          job = build(cx, cz, frac); jobKey = key(cx, cz); jobDist = d;
         }
-        if (performance.now() - t0 >= 4 && !(jobRing <= 1 && cells.size < 9)) break;
+        if (performance.now() - t0 >= 4 && !(jobDist < MARGIN && !cells.has(jobKey))) break;
         if (job.next().done) job = null;
       }
-      if (!cam) return;
-      // LOD: hasta 18 m (centro del bloque) la hoja completa y desde ahí la ligera; los bloques lejanos dibujan solo parte de sus hojas
-      // (están en orden aleatorio, así que dibujar las N primeras adelgaza el césped de forma uniforme)
+      // cada bloque dibuja solo las hojas que alguna de sus partes puede enseñar (van ordenadas por rank). Se usa la hoja
+      // completa si alguna queda dentro de la zona de transformación: fuera de ella las dos mallas son idénticas
       for (const c of cells.values()) {
-        const ring = Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz));
-        const k = ring > MAX_RING ? 0 : Math.round(c.full * Math.min(1, RING_FRAC[ring] / RING_FRAC[c.gen]));
-        const useNear = c.near !== null && Math.hypot(c.center.x - cam.x, c.center.z - cam.z) < nearFull;
+        const d = nearDist(c.cx, c.cz, x, z), f = keep(d);
+        const k = countBelow(c.ranks, f), useNear = c.near !== null && d < morph1;
         if (c.near) { c.near.count = k; c.near.visible = k > 0 && useNear; }
         c.far.count = k; c.far.visible = k > 0 && !useNear;
+        if (c.flowers) { c.flowers.count = countBelow(c.flowerRanks, f); c.flowers.visible = c.flowers.count > 0; }
       }
     },
   };

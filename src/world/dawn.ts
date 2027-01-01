@@ -90,6 +90,8 @@ export class Dawn {
   readonly sun = new THREE.DirectionalLight('#ffb877', 3.4);
   readonly fogColor = C('#ffd9b8');
   readonly waterEnv: WaterEnv;
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
   /** exposición que aplica el postprocesado */
   exposure = 0.5;
 
@@ -116,7 +118,13 @@ export class Dawn {
   /** La luz y su sombra siguen al jugador; `t` mueve las nubes. */
   update(follow: THREE.Vector3, t = 0) {
     ((this.sky.material as THREE.ShaderMaterial).uniforms.uTime as THREE.IUniform<number>).value = t;
-    this.sun.target.position.copy(follow);
-    this.sun.position.copy(follow).addScaledVector(this.sunDir, 90);
+    // la sombra avanza a saltos de un texel justo: si siguiera al jugador sin más, sus bordes "hervirían" al andar
+    const cam = this.sun.shadow.camera, texel = (cam.right - cam.left) / this.sun.shadow.mapSize.x;
+    const right = this.right.set(0, 1, 0).cross(this.sunDir).normalize(), up = this.up.copy(this.sunDir).cross(right);
+    const a = follow.dot(right), b = follow.dot(up);
+    const at = this.sun.target.position.copy(follow)
+      .addScaledVector(right, Math.round(a / texel) * texel - a)
+      .addScaledVector(up, Math.round(b / texel) * texel - b);
+    this.sun.position.copy(at).addScaledVector(this.sunDir, 90);
   }
 }

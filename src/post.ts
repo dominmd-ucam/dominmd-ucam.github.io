@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BloomEffect, BrightnessContrastEffect, Effect, EffectAttribute, HueSaturationEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import { BloomEffect, BrightnessContrastEffect, Effect, EffectAttribute, HueSaturationEffect, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
 
@@ -32,7 +32,7 @@ class InkEffect extends Effect {
         float lx = 2.0 * w0 - invZ(uv + vec2(o.x, 0.0)) - invZ(uv - vec2(o.x, 0.0));
         float ly = 2.0 * w0 - invZ(uv + vec2(0.0, o.y)) - invZ(uv - vec2(0.0, o.y));
         float z0 = 1.0 / w0;
-        float edge = smoothstep(0.04, 0.12, max(lx, ly) / w0) * (1.0 - smoothstep(30.0, 75.0, z0));
+        float edge = smoothstep(0.035, 0.17, max(lx, ly) / w0) * (1.0 - smoothstep(22.0, 60.0, z0));
         outputColor.rgb = mix(inputColor.rgb, inputColor.rgb * vec3(0.3, 0.28, 0.38), edge * strength);
       }`, { attributes: EffectAttribute.DEPTH, uniforms: new Map<string, THREE.Uniform>([['strength', new THREE.Uniform(0.85)]]) });
   }
@@ -98,7 +98,8 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   const aerial = new AerialEffect(q.ultra ? 0.5 : q.tier === 'high' ? 0.42 : 0.32);
   composer.addPass(new EffectPass(camera, aerial, ink, ...(rays ? [rays] : []), exposure, bloom, tone, hue, contrast, vignette));
   // en móvil la densidad de píxeles ya disimula los dientes de sierra: el SMAA es un pase de pantalla completa más (tres, con sus texturas de búsqueda)
-  if (!q.mobile) composer.addPass(new EffectPass(camera, new SMAAEffect()));
+  // en móvil, FXAA: una sola pasada, que quita la mayor parte del parpadeo de bordes finos
+  composer.addPass(new EffectPass(camera, q.mobile ? new FXAAEffect() : new SMAAEffect()));
   let enabled = true, expo = 0.5;
   return {
     render: (dt) => {

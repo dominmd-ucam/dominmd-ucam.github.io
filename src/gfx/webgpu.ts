@@ -105,7 +105,7 @@ function createPostGPU(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camer
     const ox = vec2(uTexel.x, 0), oy = vec2(0, uTexel.y);
     const lx = w0.mul(2).sub(invZ(ox)).sub(invZ(ox.negate()));
     const ly = w0.mul(2).sub(invZ(oy)).sub(invZ(oy.negate()));
-    const edge = smoothstep(0.04, 0.12, max(lx, ly).div(w0)).mul(float(1).sub(smoothstep(30, 75, w0.reciprocal())));
+    const edge = smoothstep(0.035, 0.17, max(lx, ly).div(w0)).mul(float(1).sub(smoothstep(22, 60, w0.reciprocal())));
     const skip = d.greaterThanEqual(1).or(c.a.lessThan(0.5));
     return select(skip, c.rgb, mix(c.rgb, c.rgb.mul(vec3(0.3, 0.28, 0.38)), edge.mul(uInk)));
   })();
