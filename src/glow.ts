@@ -17,6 +17,8 @@ export interface GlowLight {
 }
 
 const lights: GlowLight[] = [];
+/** Todas las luces con halo (las usa scripts/bake-cave.mjs). @public */
+export { lights as glowLights };
 /** Registra una luz con halo. Se guarda la referencia: basta con cambiar `power` o `pos`. */
 export function addGlow(pos: THREE.Vector3, color: THREE.ColorRepresentation, power: number, range: number): GlowLight {
   const l = { pos, color: new THREE.Color(color), power, range };
