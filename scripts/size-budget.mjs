@@ -16,7 +16,7 @@ const js = files.filter((f) => f.endsWith('.js'));
 const budgets = [
   ['código del juego (game-*.js, gzip)', gz(js.filter((f) => /\/game-[^/]*\.js$/.test(f))), 135],
   ['three.js (three-*.js, gzip, sin WebGPU)', gz(js.filter((f) => /\/three-(?!webgpu)[^/]*\.js$/.test(f))), 210],
-  ['todo el JavaScript (gzip)', gz(js), 1000],
+  ['todo el JavaScript (gzip)', gz(js), 1100], // incluye la oclusión ambiental (n8ao, 106 KB), que solo se descarga en escritorio
   ['modelos 3D (.glb)', raw(files.filter((f) => f.endsWith('.glb'))), 9800],
   ['web completa (dist/)', raw(files), 14600],
 ];

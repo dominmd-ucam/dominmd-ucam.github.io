@@ -18,7 +18,9 @@ import { buildDiorama } from './world/diorama';
 import { buildNature } from './world/nature';
 import { buildVillage } from './world/village';
 import { batchStatic } from './world/batch';
-import { Dawn } from './world/dawn';
+import { MIST_BASE, Dawn } from './world/dawn';
+import { reliefWorld } from './world/relief';
+import { SeaReflection } from './world/reflect';
 import { CatGuide } from './world/npc';
 import { Ambience } from './audio';
 import { Player } from './player';
@@ -51,8 +53,8 @@ import { installWet } from './storm/wet';
 import { Storm } from './storm';
 import { FixedStep } from './sim/fixedStep';
 
-installToon(); // antes de compilar ningún material
 const q = detectQuality();
+installToon(!q.mobile && q.tier !== 'low'); // antes de compilar ningún material
 // WebGL o WebGPU según los ajustes (WebGPU es experimental y se descarga aparte; sin soporte se usa WebGL)
 const gfx = await createGfx(document.getElementById('gl') as HTMLCanvasElement, q);
 if (gfx.kind === 'webgl') installWet(); // materiales mojados y luz de los relámpagos (src/storm); también antes de compilar
@@ -78,7 +80,7 @@ dawn.shadowHalf = SH;
 sc.left = -SH; sc.right = SH; sc.top = SH; sc.bottom = -SH; sc.near = 1; sc.far = 150;
 dawn.sun.shadow.bias = -0.0004; dawn.sun.shadow.normalBias = 0.04;
 gfx.initShadows(dawn.sun); // la sombra se recalcula a ritmo propio (ver el bucle)
-scene.fog = new THREE.FogExp2(dawn.fogColor, 0.0045);
+scene.fog = new THREE.FogExp2(dawn.fogColor, MIST_BASE);
 
 /* mundo: lo estático se fusiona al final para reducir llamadas de dibujo */
 const staticWorld = new THREE.Group();
@@ -189,6 +191,8 @@ const post = gfx.createPost(scene, camera, q);
 post.setSun(dawn.sunDir);
 // tormenta con lluvia, charcos y rayos. Solo WebGL: sus shaders no tienen versión para el motor WebGPU experimental
 const storm = gfx.kind === 'webgl' ? new Storm(scene, camera, gfx, q, dawn, post, audio, terrain, [staticWorld]) : null;
+// reflejo del mar: solo en escritorio (dibuja la isla dos veces)
+const sea = gfx.kind === 'webgl' && !q.mobile && q.tier !== 'low' ? new SeaReflection(renderer as THREE.WebGLRenderer, q.tier === 'high' ? 0.5 : 0.35, [water.mesh, grass.group, ...(storm?.nearOnly ?? [])]) : null;
 storm?.dimBacklight(grass.group);
 const fps = new FpsOverlay(tr(q.ultra ? 'ULTRA' : GRAPHICS_LABEL[q.tier]), tl);
 addEventListener('keydown', (e) => { if (e.key === 'F3') { settings.set('fps', !settings.value.fps); e.preventDefault(); } });
@@ -211,6 +215,7 @@ let avatarSettled = false, revealed = false, shadersWarm = false;
 const warmTarget = q.tier !== 'low' && gfx.kind === 'webgl' ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
 async function warmShaders() {
   const r = renderer as THREE.WebGLRenderer;
+  if (gfx.kind === 'webgl' && q.tier !== 'low') reliefWorld(scene, [player.group, robot.group, grass.group]); // relieve de madera y piedra, antes de compilar
   if (typeof r.compileAsync !== 'function') return;
   const prev = gfx.kind === 'webgl' ? r.getRenderTarget() : null;
   if (gfx.kind === 'webgl') r.setRenderTarget(settings.value.effects ? warmTarget : null);
@@ -348,7 +353,7 @@ let camDistChanged = true;
 let camAspectDist = 1;
 /** segundos con un velo con desenfoque encima sin cambios en pantalla (ver el bucle) */
 let stillT = 0;
-const adaptive = new AdaptiveRes(q.dpr, 0.55, (dpr) => { renderer.setPixelRatio(dpr); resize(); });
+const adaptive = new AdaptiveRes(q.dpr, 0.55, (dpr) => { renderer.setPixelRatio(dpr); const spare = dpr >= 0.8; post.setAO?.(spare); if (sea) sea.enabled = spare; resize(); }); // si la gráfica va justa, lo primero que se apaga es la oclusión y el reflejo del mar
 const onlineEl = document.getElementById('online') as HTMLElement;
 function setPresence(on: boolean) {
   if (!presence) return;
@@ -593,7 +598,11 @@ function frame(timestamp: number) {
     if (q.mobile && !moving ? (frameNo & 3) === 0 : (frameNo & 1) === 0) gfx.requestShadow(dawn.sun);
     gfx.resetStats();
     if (charSelect?.staged) charSelect.render(dt); // la pantalla de personaje usa el mismo lienzo
-    else if (!charSelect?.covered) post.render(dt);
+    else if (!charSelect?.covered) {
+      // reflejo del mar; en los primeros fotogramas aún no hay mapa de sombra
+      if (sea && frameNo > 4) sea.update(scene, camera, player.inCave || !settings.value.effects ? 99 : islandRadius(Math.atan2(pp.z, pp.x)) - Math.hypot(pp.x, pp.z), water.uniformSets);
+      post.render(dt);
+    }
     fps.update(timestamp, performance.now() - cpu0, gfx, adaptive.dpr);
   }
   if (first) { first = false; ui.setLoad(avatarSettled ? 0.95 : 0.6, avatarSettled ? 'Todo listo' : 'Vistiendo al personaje…'); }
