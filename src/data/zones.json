@@ -6,7 +6,8 @@
     { "id": "parcela-3", "kind": "project", "a": 2.95, "f": 0.42, "r": 4.6 },
     { "id": "parcela-4", "kind": "project", "a": -1.35, "f": 0.8, "r": 4.6 },
     { "id": "puzle-meseta-este", "kind": "puzzle", "plateau": 0, "r": 3.6 },
-    { "id": "puzle-meseta-oeste", "kind": "puzzle", "plateau": 1, "r": 3.6 }
+    { "id": "puzle-meseta-oeste", "kind": "puzzle", "plateau": 1, "r": 3.6 },
+    { "id": "puzle-meseta-sur", "kind": "puzzle", "plateau": 2, "r": 3.6 }
   ],
   "chest": { "id": "cofre-playa", "a": -0.3, "f": 0.955 },
   "trails": [
@@ -16,6 +17,7 @@
     { "id": "a-parcela-4", "to": "parcela-4", "pts": [[-1.35, 0.62], [-1.35, 0.8]] },
     { "id": "subida-meseta-este", "to": "puzle-meseta-este", "pts": [[0.25, 0.62], [0.25, 0.8]] },
     { "id": "subida-meseta-oeste", "to": "puzle-meseta-oeste", "pts": [[3.35, 0.62], [3.35, 0.8]] },
+    { "id": "subida-meseta-sur", "to": "puzle-meseta-sur", "pts": [[2.12, 0.62], [2.12, 0.775]] },
     { "id": "a-la-cueva", "to": "cave", "pts": [[2.42, 0.62], [2.42, 0.8], [2.3, 0.92]] },
     { "id": "al-cofre", "to": "cofre-playa", "pts": [[-0.3, 0.62], [-0.3, 0.8], [-0.27, 0.93]] },
     { "id": "sin-salida-pinar", "end": "fence", "pts": [[-2.5, 0.62], [-2.56, 0.7], [-2.64, 0.77]] },

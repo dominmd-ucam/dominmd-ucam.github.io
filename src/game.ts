@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { buildTerrain, heightAt, islandRadius, HILL, ISLET, DOCK, dockStart, onDock, caveFloor, caveLocal, CAVE, PLOTS, PLATEAUS, CHEST } from './world/terrain';
 import { buildZones } from './world/zones';
 import { Puzzles } from './world/puzzles';
+import { Runes } from './world/runes';
+import { Carrier } from './world/carry';
 import { Quests, QuestStore, type QuestDef } from './quests';
 import { t as tl, tr } from './i18n';
 import { Robot } from './world/robot';
@@ -18,7 +20,9 @@ import { buildDiorama } from './world/diorama';
 import { buildNature } from './world/nature';
 import { buildVillage } from './world/village';
 import { batchStatic } from './world/batch';
-import { Dawn } from './world/dawn';
+import { MIST_BASE, Dawn } from './world/dawn';
+import { reliefWorld } from './world/relief';
+import { SeaReflection } from './world/reflect';
 import { CatGuide } from './world/npc';
 import { Ambience } from './audio';
 import { Player } from './player';
@@ -47,6 +51,7 @@ import { AvatarUI } from './avatar/ui';
 import { CharacterSelect } from './avatar/select';
 import { Coop } from './coop/host';
 import { CoopGuest, joinCode } from './coop/guest';
+import { bakeCanopy, installBounce, loadCaveLight } from './world/bounce';
 import { installWet } from './storm/wet';
 import { Storm } from './storm';
 import { FixedStep } from './sim/fixedStep';
@@ -55,10 +60,11 @@ import { Tour } from './replay/tour';
 import { installReplayKeys } from './replay/dev';
 import { ICONS } from './ui/icons';
 
-installToon(); // antes de compilar ningún material
 const q = detectQuality();
+installToon(!q.mobile && q.tier !== 'low'); // antes de compilar ningún material
 // WebGL o WebGPU según los ajustes (WebGPU es experimental y se descarga aparte; sin soporte se usa WebGL)
 const gfx = await createGfx(document.getElementById('gl') as HTMLCanvasElement, q);
+if (gfx.kind === 'webgl') installBounce(); // luz rebotada bajo los árboles y en la cueva; antes de compilar
 if (gfx.kind === 'webgl') installWet(); // materiales mojados y luz de los relámpagos (src/storm); también antes de compilar
 const { renderer, canvas } = gfx;
 renderer.setPixelRatio(q.dpr);
@@ -82,7 +88,7 @@ dawn.shadowHalf = SH;
 sc.left = -SH; sc.right = SH; sc.top = SH; sc.bottom = -SH; sc.near = 1; sc.far = 150;
 dawn.sun.shadow.bias = -0.0004; dawn.sun.shadow.normalBias = 0.04;
 gfx.initShadows(dawn.sun); // la sombra se recalcula a ritmo propio (ver el bucle)
-scene.fog = new THREE.FogExp2(dawn.fogColor, 0.0045);
+scene.fog = new THREE.FogExp2(dawn.fogColor, MIST_BASE);
 
 /* mundo: lo estático se fusiona al final para reducir llamadas de dibujo */
 const staticWorld = new THREE.Group();
@@ -99,9 +105,10 @@ const diorama = buildDiorama(staticWorld);
 obstacles.push(...diorama.obstacles);
 const village = buildVillage(staticWorld);
 obstacles.push(...village.obstacles);
-obstacles.push(...buildZones(scene, q.tier).obstacles); // parcelas, cofre, vallas y el interior de la cueva
+obstacles.push(...buildZones(scene, q.tier, gfx.kind === 'webgl').obstacles); // parcelas, cofre, vallas y el interior de la cueva
 const questStore = new QuestStore();
 const puzzles = new Puzzles(scene, obstacles, questStore.puzzles, () => questStore.save()); // losas, tótems, tablilla y cofre
+const runes = new Runes(scene, obstacles, questStore.puzzles, () => questStore.save()); // piedras rúnicas, caja y llave: lo que se lleva en brazos
 const interactables = new Interactables(scene, obstacles, q.tier); // antes que los árboles: así no se plantan encima
 const nature = buildNature(scene, obstacles, q.tier, q.mobile, q.density, q.view); // MegaKit + Sketchfab: árboles por biomas, claros, caminos de piedra
 batchStatic(staticWorld, 22); // por celdas de 22 m: la cámara descarta las zonas que no se ven
@@ -144,6 +151,7 @@ achievements.onUnlock = (a) => toasts.show(a);
 ui.setCounter(achievements.opened.size);
 ui.setTotal(interactables.stations.length);
 const player = new Player(obstacles, [6, 12]);
+const carrier = player.carrier = new Carrier(runes.world, player);
 // despegue y aterrizaje: polvo y golpecito suave (el polvo se apaga con EFECTOS; el sonido, con SONIDO)
 player.onJump = (x, y, z) => { if (settings.value.effects && !(storm && storm.wetness > 0.3)) dust.puff(x, y, z, 0.2); };
 player.onLand = (x, y, z, power) => {
@@ -157,6 +165,7 @@ const driver = new Driver(player, input);
 const tour = new Tour(driver, interactables.stations.map((s) => s.project));
 tour.onPlot = () => interactables.pulse(6, timer.getElapsed());
 tour.onEnd = () => { camDistChanged = true; }; // la cámara vuelve a la distancia de los ajustes
+tour.onStart = () => player.carrier?.leave(); // lo que llevara vuelve a donde lo cogió
 const replayKeys = installReplayKeys(driver, () => ({ graficos: q.ultra ? 'ultra' : q.tier, movil: q.mobile, ancho: innerWidth, alto: innerHeight }), () => {});
 /** ?paseo: el paseo empieza solo en cuanto se ve la isla */
 let autoTour = new URLSearchParams(location.search).has('paseo');
@@ -172,6 +181,7 @@ if (tourBtn) {
 /* ---------- misiones secundarias ---------- */
 const v3 = (x: number, z: number, dy = 0) => new THREE.Vector3(x, heightAt(x, z) + dy, z);
 const projectPlots = PLOTS.filter((p) => p.kind === 'project');
+const questAt = new THREE.Vector3();
 const plotsLeft = () => projectPlots.filter((p) => !questStore.visited.has(p.id));
 const QUESTS: QuestDef[] = [
   { id: 'misu', title: tl('Saluda a Misu', 'Say hi to Misu'), goal: () => tl('La gata guía te espera junto al camino de entrada', 'The guide cat is waiting by the entrance path'),
@@ -191,8 +201,10 @@ const QUESTS: QuestDef[] = [
     target: () => v3(PLATEAUS[1].x, PLATEAUS[1].z), done: () => questStore.puzzles.west },
   { id: 'echo', title: tl('Las losas del eco', 'The echo slabs'), goal: () => tl('En la meseta este: pisa las losas en el orden en que brilla el cristal', 'On the east plateau: step on the slabs in the order the crystal glows'),
     target: () => v3(PLATEAUS[0].x, PLATEAUS[0].z), done: () => questStore.puzzles.east },
-  { id: 'chest', title: tl('El cofre de la playa', 'The beach chest'), goal: () => tl(`Con las dos runas encendidas (${puzzles.solvedRunes}/2), ábrelo`, `With both runes lit (${puzzles.solvedRunes}/2), open it`),
-    target: () => v3(CHEST.x, CHEST.z), done: () => questStore.puzzles.chest },
+  { id: 'stones', title: tl('Las piedras rúnicas', 'The rune stones'), goal: () => tl(`En la meseta del sur, encima de la cueva: lleva cada piedra a la losa de su símbolo · ${runes.placed.filter((s, i) => s === i).length}/3`, `On the south plateau, above the cave: carry each stone to the slab with its symbol · ${runes.placed.filter((s, i) => s === i).length}/3`),
+    target: () => runes.target(questAt), done: () => questStore.puzzles.stones },
+  { id: 'chest', title: tl('El cofre de la playa', 'The beach chest'), goal: () => tl(`Con las dos runas encendidas (${puzzles.solvedRunes}/2), llévale la llave de la meseta del sur`, `With both runes lit (${puzzles.solvedRunes}/2), bring it the key from the south plateau`),
+    target: () => questStore.puzzles.stones && !runes.keyHeld ? runes.target(questAt) : v3(CHEST.x, CHEST.z), done: () => questStore.puzzles.chest },
 ];
 const quests = new Quests(scene, QUESTS, questStore);
 quests.onComplete = (qd) => toasts.show({ title: qd.title, desc: tl('Misión completada', 'Quest complete'), xp: 0, icon: 'compass' }, tl('Misión', 'Quest'));
@@ -203,12 +215,22 @@ puzzles.onSolve = (id) => {
   else { achievements.unlock('treasure'); toasts.note(tl('¡Tesoro!', 'Treasure!'), tl('Dentro hay una gema y una nota: «Gracias por explorar la isla hasta el último rincón. Si te ha gustado, échale un vistazo a mis proyectos o escríbeme. — Domin»', 'Inside there is a gem and a note: "Thanks for exploring every corner of the island. If you liked it, have a look at my projects or drop me a line. — Domin"')); }
 };
 
+runes.world.onNote = puzzles.onNote;
+runes.onSolve = () => { achievements.unlock('stones'); toasts.note(tl('Las piedras rúnicas', 'The rune stones'), tl('Las tres losas brillan y aparece una llave dorada. Cógela y llévala al cofre de la playa.', 'The three slabs glow and a golden key appears. Pick it up and take it to the beach chest.')); };
+runes.onUnlock = () => puzzles.unlock();
+{
+  const check = runes.world.onRest;
+  runes.world.onRest = (o, slab) => { audio.land(0.5); if (settings.value.effects && !slab) dust.puff(o.x, o.y, o.z, 0.25); check(o, slab); };
+}
+
 // invitados por QR: con el móvil de mando o jugando en su pantalla; si esta pantalla entró por un QR, es la del invitado
-const coop = joinCode() ? new CoopGuest(scene, player, input) : new Coop(scene, obstacles, player, input);
+const coop = joinCode() ? new CoopGuest(scene, player, input) : new Coop(scene, obstacles, player, input, runes.world);
 const post = gfx.createPost(scene, camera, q);
 post.setSun(dawn.sunDir);
 // tormenta con lluvia, charcos y rayos. Solo WebGL: sus shaders no tienen versión para el motor WebGPU experimental
 const storm = gfx.kind === 'webgl' ? new Storm(scene, camera, gfx, q, dawn, post, audio, terrain, [staticWorld]) : null;
+// reflejo del mar: solo en escritorio (dibuja la isla dos veces)
+const sea = gfx.kind === 'webgl' && !q.mobile && q.tier !== 'low' ? new SeaReflection(renderer as THREE.WebGLRenderer, q.tier === 'high' ? 0.5 : 0.35, [water.mesh, grass.group, ...(storm?.nearOnly ?? [])]) : null;
 storm?.dimBacklight(grass.group);
 const fps = new FpsOverlay(tr(q.ultra ? 'ULTRA' : GRAPHICS_LABEL[q.tier]), tl);
 addEventListener('keydown', (e) => { if (e.key === 'F3') { settings.set('fps', !settings.value.fps); e.preventDefault(); } });
@@ -231,6 +253,7 @@ let avatarSettled = false, revealed = false, shadersWarm = false;
 const warmTarget = q.tier !== 'low' && gfx.kind === 'webgl' ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
 async function warmShaders() {
   const r = renderer as THREE.WebGLRenderer;
+  if (gfx.kind === 'webgl' && q.tier !== 'low') reliefWorld(scene, [player.group, robot.group, grass.group]); // relieve de madera y piedra, antes de compilar
   if (typeof r.compileAsync !== 'function') return;
   const prev = gfx.kind === 'webgl' ? r.getRenderTarget() : null;
   if (gfx.kind === 'webgl') r.setRenderTarget(settings.value.effects ? warmTarget : null);
@@ -239,6 +262,10 @@ async function warmShaders() {
   await job;
 }
 // antes de quitar la pantalla de carga (con la vegetación ya puesta) y otra vez cuando llegan los modelos que se cargan después
+if (gfx.kind === 'webgl') {
+  void nature.planted.then(() => bakeCanopy(nature.canopies()));
+  void loadCaveLight(`${import.meta.env.BASE_URL}light/cave.bin`).catch((e) => console.warn('luz de la cueva:', e));
+}
 void nature.planted.then(warmShaders).catch((e) => console.warn('precompilación de shaders:', e)).finally(() => { shadersWarm = true; });
 void Promise.all([nature.ready, robotLoaded]).then(warmShaders).catch(() => {});
 function checkReveal() {
@@ -371,7 +398,7 @@ let camDistChanged = true;
 let camAspectDist = 1;
 /** segundos con un velo con desenfoque encima sin cambios en pantalla (ver el bucle) */
 let stillT = 0;
-const adaptive = new AdaptiveRes(q.dpr, 0.55, (dpr) => { renderer.setPixelRatio(dpr); resize(); });
+const adaptive = new AdaptiveRes(q.dpr, 0.55, (dpr) => { renderer.setPixelRatio(dpr); const spare = dpr >= 0.8; post.setAO?.(spare); if (sea) sea.enabled = spare; resize(); }); // si la gráfica va justa, lo primero que se apaga es la oclusión y el reflejo del mar
 const onlineEl = document.getElementById('online') as HTMLElement;
 function setPresence(on: boolean) {
   if (!presence) return;
@@ -412,16 +439,20 @@ const blocked = () => menu.open || dialogue.open || ui.isOpen || (guestbook?.ope
 type Target = { kind: 'station'; project: Project } | { kind: 'npc' } | { kind: 'guestbook' } | { kind: 'zone'; label: string; run: () => void } | null;
 const NPC_TARGET: Target = { kind: 'npc' }, GUESTBOOK_TARGET: Target = { kind: 'guestbook' };
 const ZONE_TARGET = { kind: 'zone' as const, label: '', run: () => {} };
+const zoneTarget = (z: { label: string; run: () => void }): Target => { ZONE_TARGET.label = z.label; ZONE_TARGET.run = z.run; return ZONE_TARGET; };
 const stationTargets = new Map<Project, Target>(); // se llama cada fotograma: no se crean objetos nuevos
 function pickTarget(): Target {
+  const c = carrier.action();
+  if (carrier.loaded) return c ? zoneTarget(c) : null; // con las manos ocupadas solo se puede dejar (o usar) lo que se lleva
   const s = interactables.nearest;
   const dS = s ? Math.hypot(player.group.position.x - s.group.position.x, player.group.position.z - s.group.position.z) : 99;
   const dN = guide.distanceTo(player.group.position);
   const dG = infoPoint ? infoPoint.distanceTo(player.group.position) : 99;
+  if (c && c.d <= dN && c.d <= dS && c.d <= dG) return zoneTarget(c);
   if (dG < InfoPoint.REACH && dG <= dN && dG <= dS) return GUESTBOOK_TARGET;
   if (dN < CatGuide.REACH && dN <= dS) return NPC_TARGET;
   const z = puzzles.nearest(player.group.position); // tótems, tablilla de la cueva y cofre
-  if (z && z.d <= dS) { ZONE_TARGET.label = z.label; ZONE_TARGET.run = z.run; return ZONE_TARGET; }
+  if (z && z.d <= dS) return zoneTarget(z);
   if (!s) return null;
   let t = stationTargets.get(s.project);
   if (!t) { t = { kind: 'station', project: s.project }; stationTargets.set(s.project, t); }
@@ -535,6 +566,7 @@ function frame(timestamp: number) {
   coop.update(dt, t, input.yaw);
   interactables.update(t, player.group.position);
   puzzles.update(t, dt, player.group.position);
+  runes.update(t, dt);
   quests.update(t, dt, player.group.position, input.yaw);
   guide.update(dt, t, player.group.position);
   robot.solid = !driver.auto;
@@ -627,7 +659,11 @@ function frame(timestamp: number) {
     if (q.mobile && !moving ? (frameNo & 3) === 0 : (frameNo & 1) === 0) gfx.requestShadow(dawn.sun);
     gfx.resetStats();
     if (charSelect?.staged) charSelect.render(dt); // la pantalla de personaje usa el mismo lienzo
-    else if (!charSelect?.covered) post.render(dt);
+    else if (!charSelect?.covered) {
+      // reflejo del mar; en los primeros fotogramas aún no hay mapa de sombra
+      if (sea && frameNo > 4) sea.update(scene, camera, player.inCave || !settings.value.effects ? 99 : islandRadius(Math.atan2(pp.z, pp.x)) - Math.hypot(pp.x, pp.z), water.uniformSets);
+      post.render(dt);
+    }
     fps.update(timestamp, performance.now() - cpu0, gfx, adaptive.dpr);
   }
   if (first) { first = false; ui.setLoad(avatarSettled ? 0.95 : 0.6, avatarSettled ? 'Todo listo' : 'Vistiendo al personaje…'); }
@@ -646,7 +682,7 @@ async function recordTour() {
   driver.fly(new Autopilot(tourRoute(), input.yaw, 0.32, 8.5));
   return new Promise((res) => { driver.onEnd = () => res({ ...driver.take!, meta: { ...driver.take!.meta, graficos: q.ultra ? 'ultra' : q.tier } }); });
 }
-(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, driver, tour, replayKeys, recordTour, fast: (k: number) => { simScale = k; sim.maxSteps = Math.max(8, Math.ceil(k * 8)); }, grass, puzzles, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
+(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, driver, tour, replayKeys, recordTour, fast: (k: number) => { simScale = k; sim.maxSteps = Math.max(8, Math.ceil(k * 8)); }, grass, puzzles, runes, carrier, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
 
 /** El módulo se inicializa al importarse; `start` existe para que la entrada pueda esperar a que termine la carga. */
 export function start() { /* sin acciones adicionales */ }

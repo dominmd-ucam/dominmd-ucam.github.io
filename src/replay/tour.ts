@@ -64,13 +64,13 @@ export class Tour {
     this.rec ??= await (await fetch(`${import.meta.env.BASE_URL}replays/paseo.json`)).json() as Recording;
     this.stops = this.rec.marks.filter(([, id]) => id !== '-').length;
     this.stop = 0;
+    this.onStart(); // antes de empezar: suelta lo que lleve en brazos
     this.run = this.driver.play(this.rec, correct);
     this.driver.onMark = (id) => this.mark(id);
     this.driver.onEnd = () => this.finish();
     this.el.hidden = false;
     this.el.classList.remove('quiet');
     document.body.classList.add('touring');
-    this.onStart();
     return this.run;
   }
 

@@ -32,6 +32,8 @@ html, body { margin: 0; height: 100%; background: #0f3440; color: #fbf7ee; font-
 .b.big { grid-column: span 2; padding: 26px; background: #ff7a59; color: #fffaf0; box-shadow: 0 5px 0 #e05a3c; font-size: 22px; }
 .b.on, .b:active { transform: translateY(3px); box-shadow: 0 2px 0 #b9a98a; }
 .b.on { background: #ffc857; }
+#act { grid-column: span 2; padding: 14px 8px; background: #1fb5b0; color: #fffaf0; box-shadow: 0 5px 0 #138a86; }
+#act:disabled { opacity: .35; }
 @media (orientation: landscape) {
   #ctrl { display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: auto 1fr; }
   #ctrl header { grid-column: span 2; }

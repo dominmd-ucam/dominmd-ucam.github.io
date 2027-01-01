@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAVE, CHEST, DEAD_ENDS, PLOTS, caveFloorY, heightAt, type Plot } from './terrain';
+import { CAVE, CHEST, DEAD_ENDS, PLOTS, caveFloor, caveFloorY, heightAt, type Plot } from './terrain';
 import type { Obstacle } from './props';
 import { batchStatic } from './batch';
 import { stoneGeometry, stoneMaterial } from './stone';
@@ -69,7 +69,7 @@ function puzzlePlot(root: THREE.Object3D, p: Plot, obstacles: Obstacle[]) {
   const y = heightAt(p.x, p.z);
   add(g, new THREE.CylinderGeometry(0.55, 0.7, 0.9, 8), dark, 0, y + 0.4, 0);
   add(g, new THREE.CylinderGeometry(0.7, 0.6, 0.12, 8), slab, 0, y + 0.9, 0);
-  obstacles.push({ x: p.x, z: p.z, r: 0.75 });
+  obstacles.push({ x: p.x, z: p.z, r: 0.75, top: !Number.isNaN(caveFloor(p.x, p.z)) }); // el de la meseta del sur queda justo encima del túnel
 }
 
 /** Arena amontonada alrededor del cofre de la playa (el cofre, que se abre, lo pone puzzles.ts). */
@@ -102,8 +102,9 @@ function fence(root: THREE.Object3D, d: { x: number; z: number; dir: number }, o
  * Interior de la cueva: un tubo con sección de arco que se ensancha en una sala al fondo y se cierra en cúpula.
  * Las caras se ven por los dos lados (el arco asoma un poco por la pared de la meseta, como un saliente de roca).
  * Se oscurece hacia el fondo; unas setas y cristales que brillan dan la luz.
+ * @public la llama también scripts/bake-cave.mjs, que necesita la malla antes de agruparla
  */
-function caveInterior(root: THREE.Object3D, tier: string) {
+export function caveInterior(root: THREE.Object3D, tier: string, gi: boolean) {
   const S0 = CAVE.s0, { s: SC, r: RR } = CAVE.room, R = RR + 0.4, S1 = SC + R, W0 = CAVE.w + 0.35;
   const half = (s: number) => {
     const room = Math.sqrt(Math.max(0, R * R - (s - SC) ** 2));
@@ -118,7 +119,7 @@ function caveInterior(root: THREE.Object3D, tier: string) {
   const cols = seg + 1 + 4;
   for (let i = 0; i <= steps; i++) {
     const s = Math.min(S1 - 0.02, S0 + i * 0.32), w = half(s), h = height(s), f = caveFloorY(s);
-    const dark = THREE.MathUtils.lerp(0.85, 0.32, THREE.MathUtils.smoothstep(s, S0, SC));
+    const dark = gi ? 0.95 : THREE.MathUtils.lerp(0.85, 0.32, THREE.MathUtils.smoothstep(s, S0, SC)); // sin luz horneada, la penumbra va pintada
     const ring: [number, number, number, THREE.Color][] = [];
     ring.push([-w * 0.5, f - 0.02, 0, floorC], [-w * 0.95, f - 0.01, 0, floorC]);
     for (let k = 0; k <= seg; k++) {
@@ -175,13 +176,13 @@ function caveInterior(root: THREE.Object3D, tier: string) {
   add(root, new THREE.CylinderGeometry(0.58, 0.5, 0.1, 8), stone, ped.x, ped.y + 0.78, ped.z);
 }
 
-export function buildZones(scene: THREE.Scene, tier: string): { obstacles: Obstacle[] } {
+export function buildZones(scene: THREE.Scene, tier: string, gi = false): { obstacles: Obstacle[] } {
   const obstacles: Obstacle[] = [];
   const root = new THREE.Group(); root.name = 'zones';
   for (const p of PLOTS) (p.kind === 'puzzle' ? puzzlePlot : projectPlot)(root, p, obstacles);
   chest(root, obstacles);
   for (const d of DEAD_ENDS) fence(root, d, obstacles);
-  caveInterior(root, tier); // sin obstáculos dentro: serían paredes invisibles para quien camina por encima de la meseta
+  caveInterior(root, tier, gi); // sin obstáculos dentro: serían paredes invisibles para quien camina por encima de la meseta
   batchStatic(root, 24);
   scene.add(root);
   return { obstacles };

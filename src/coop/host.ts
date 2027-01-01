@@ -8,6 +8,7 @@ import type { Obstacle } from '../world/props';
 import { applyDeadzone } from '../deadzone';
 import { GUEST_COLORS } from './colors';
 import { openRoom, newCode, cleanCode, hasRelay, type Link, type LinkKind, type PadMsg, type HostMsg, type Room, type Mate, type Snap } from './link';
+import { Carrier, type CarryWorld } from '../world/carry';
 import { Puppet, nameTag, snapOf } from './puppet';
 import { visitorName } from '../net/api';
 import { t as tl } from '../i18n';
@@ -30,7 +31,9 @@ class RemoteControls implements Controls {
   sprint = false;
   roll = false;
   jump = false;
-  private j = 0; private k = 0;
+  /** pulsó coger o dejar (lo consume el bucle) */
+  act = false;
+  private j = 0; private k = 0; private e = 0;
   apply(m: Extract<PadMsg, { t: 'in' }>) {
     const len = Math.hypot(m.x, m.y), f = len > 1 ? 1 / len : 1;
     this.move.x = Number.isFinite(m.x) ? m.x * f : 0;
@@ -42,6 +45,7 @@ class RemoteControls implements Controls {
       // como en el PC: agacharse corriendo es una voltereta
       if (!this.crouch && this.sprint) this.roll = true; else this.crouch = !this.crouch;
     }
+    if (m.e !== undefined && m.e !== this.e) { this.e = m.e; this.act = true; }
     this.sprint = !!m.s && !this.crouch;
   }
   stop() { this.move.x = this.move.y = 0; this.sprint = false; }
@@ -80,7 +84,7 @@ export class Coop {
   onChange: (n: number) => void = () => {};
 
   /** `me` es el jugador del anfitrión y `mine` su entrada (para contar a los demás si va agachado o esprintando). */
-  constructor(private scene: THREE.Scene, private obstacles: Obstacle[], private me: Player, private mine: Controls) {
+  constructor(private scene: THREE.Scene, private obstacles: Obstacle[], private me: Player, private mine: Controls, private carry: CarryWorld) {
     this.btn.className = 'hex';
     this.btn.id = 'coopBtn';
     this.btn.setAttribute('aria-label', 'Invitar jugadores');
@@ -213,6 +217,7 @@ export class Coop {
       g.cfg = look as AvatarConfig;
     } else {
       g.player = new Player(this.obstacles, at);
+      g.player.carrier = new Carrier(this.carry, g.player);
       g.tag = nameTag(name, color);
       g.player.group.add(g.tag);
       this.scene.add(g.player.group);
@@ -260,7 +265,7 @@ export class Coop {
     const g = this.guests.get(link);
     if (!g) return;
     this.guests.delete(link);
-    if (g.player) this.scene.remove(g.player.group);
+    if (g.player) { g.player.carrier?.leave(); this.scene.remove(g.player.group); }
     if (g.tag) (g.tag.material as THREE.SpriteMaterial).map?.dispose();
     g.puppet?.dispose();
     this.refresh();
@@ -299,8 +304,10 @@ export class Coop {
       if (now - g.seen > 1000) g.controls.stop(); // el mando se ha dormido: que no siga andando solo
       g.controls.yaw = yaw;
       g.player.update(dt, g.controls, t);
-      const state = `${g.controls.crouch ? 1 : 0}${g.player.swimming ? 1 : 0}`;
-      if (state !== g.lastState) { g.lastState = state; g.link.send({ t: 'estado', crouch: g.controls.crouch, swim: g.player.swimming }); }
+      const can = g.player.carrier?.action() ?? null;
+      if (g.controls.act) { g.controls.act = false; can?.run(); }
+      const act = can?.label ?? '', state = `${g.controls.crouch ? 1 : 0}${g.player.swimming ? 1 : 0}${act}`;
+      if (state !== g.lastState) { g.lastState = state; g.link.send({ t: 'estado', crouch: g.controls.crouch, swim: g.player.swimming, act }); }
     }
     this.broadcast(now);
   }

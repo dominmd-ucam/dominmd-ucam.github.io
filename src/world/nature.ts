@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { tagTsl } from '../gfx/tag';
 import { afterReveal, loadGLTF } from '../assets/loader';
 import type { Tier } from '../quality';
-import { BIOMES, CAVE, CLEARINGS, ISLAND_R, RESERVED, STONE_PATHS, biomeWeights, caveLocal, heightAt, islandRadius, pathDist, polar, type Biome } from './terrain';
+import type { Canopy } from './bounceGrid';
+import { BIOMES, CAVE, CLEARINGS, ISLAND_R, PLATEAUS, RESERVED, STONE_PATHS, biomeWeights, caveLocal, heightAt, islandRadius, pathDist, polar, type Biome } from './terrain';
 import type { Obstacle } from './props';
 
 /*
@@ -132,7 +133,9 @@ function plan(obstacles: Obstacle[], tier: Tier, density: number) {
     const kit = f.trees[Math.floor(rand() * f.trees.length)];
     const s = lerp(f.treeScale[0], f.treeScale[1], rand());
     const t: Spot = { kit, x, y: h - 0.15, z, rot: rand() * Math.PI * 2, s };
-    trees.push(t); spots.push(t);
+    // la meseta de las losas y su rampa, sin copas que tapen la cámara; ocupa igualmente su hueco para no cambiar el resto del bosque
+    const g = PLATEAUS[2], k = THREE.MathUtils.clamp(-(x * g.x + z * g.z) / Math.hypot(g.x, g.z) + Math.hypot(g.x, g.z), 0, 14) / Math.hypot(g.x, g.z);
+    if (Math.hypot(x - g.x * (1 - k), z - g.z * (1 - k)) > 8.5) { trees.push(t); spots.push(t); }
     const tk = gk(Math.floor(x / G), Math.floor(z / G)); (tgrid.get(tk) ?? tgrid.set(tk, []).get(tk)!).push(t);
   }
   for (const t of trees) pushObs({ x: t.x, z: t.z, r: (SOLID[t.kit] ?? 0.5) * t.s });
@@ -452,6 +455,8 @@ export interface Nature {
   /** ¿está el punto (la cámara) dentro de alguna copa? */
   blocks(p: THREE.Vector3): boolean;
   setInkMask(on: boolean): void;
+  /** copas de los árboles como esferas (a partir de `planted`) */
+  canopies(): Canopy[];
   ready: Promise<void>;
   /** árboles, plantas y rocas ya en la escena (los modelos de Sketchfab llegan después, tras la pantalla de carga) */
   planted: Promise<void>;
@@ -657,6 +662,12 @@ export function buildNature(scene: THREE.Scene, obstacles: Obstacle[], tier: Tie
       }
       for (const f of floats) { f.o.position.y = f.y + Math.sin(t * 0.35 + f.ph) * 0.6; f.o.rotation.y += 0.0004; }
     },
+    canopies: () => trees.flatMap((t) => {
+      const k = crowns.get(t.kit);
+      if (!k) return [];
+      const cs = Math.cos(t.rot), sn = Math.sin(t.rot);
+      return [{ x: t.x + (k.x * cs + k.z * sn) * t.s, y: t.y + ((k.y0 + k.y1) / 2) * t.s, z: t.z + (-k.x * sn + k.z * cs) * t.s, r: k.r * t.s }];
+    }),
     setInkMask: (on) => { uAlpha.value = on ? 0 : 1; },
     blocks: (p) => {
       for (const t of trees) {

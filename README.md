@@ -72,6 +72,8 @@ La CI las pasa antes de las pruebas; en local:
 ## Controles
 Teclado y ratón, táctil y mando de consola (Xbox o PlayStation): stick izquierdo para moverse, derecho para la cámara, **A** saltar, **B** agacharse (corriendo, voltereta), **X** interactuar, **RT**, **RB** o pulsar el stick para correr y **Start** para la pausa; en los menús, la cruceta, A y B.
 
+Con el mismo botón de interactuar (**E**, el cartel en táctil, **X** o «Coger» en el mando del móvil) se cogen y se dejan cajas, piedras rúnicas y la llave del cofre. Reglas en `src/sim/carry.ts`, manos en `src/avatar/grip.ts` y objetos en `src/world/carryProps.ts`.
+
 ## Despliegue
 Push a `main` → `.github/workflows/deploy.yml` compila, pasa las pruebas y publica en Pages (Settings → Pages → Source: GitHub Actions). Si una prueba falla, no se publica. En los PR se compila y se prueba, sin publicar.
 

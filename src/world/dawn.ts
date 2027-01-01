@@ -59,6 +59,9 @@ function paintedSky(sunDir: THREE.Vector3): THREE.Mesh {
   return mesh;
 }
 
+/** densidad normal de scene.fog: la niebla baja (post.ts) se espesa en la misma proporción cuando el tiempo la sube */
+export const MIST_BASE = 0.0045;
+
 /** Parámetros del cielo físico de los reflejos (comunes a WebGL y WebGPU). */
 export const ENV_SKY = { turbidity: 7, rayleigh: 3.1, mieCoefficient: 0.006, mieDirectionalG: 0.82 };
 

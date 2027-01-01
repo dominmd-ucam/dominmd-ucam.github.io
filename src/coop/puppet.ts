@@ -5,8 +5,9 @@ import { cleanBody } from '../avatar/body';
 import { cleanHero } from '../avatar/hero';
 import { Player } from '../player';
 import { heightAt, onDock, caveFloor } from '../world/terrain';
+import { RemoteHold } from '../world/carry';
 import { Interp } from '../net/interp';
-import { FLAG, type Snap } from './link';
+import { FLAG, HELD_SHIFT, type Snap } from './link';
 
 /** Cartel con el nombre y un punto del color del jugador. */
 export function nameTag(text: string, color: string): THREE.Sprite {
@@ -45,7 +46,8 @@ function cleanLook(raw: unknown): AvatarConfig | null {
 /** El estado de un Player listo para mandarlo (hora en ms de quien lo manda). */
 export function snapOf(p: Player, crouch: boolean, sprint: boolean, now: number): Snap {
   const g = p.group.position, r2 = (n: number) => Math.round(n * 100) / 100;
-  const f = (p.swimming ? FLAG.swim : 0) | (p.airborne ? FLAG.air : 0) | (crouch ? FLAG.crouch : 0) | (sprint ? FLAG.sprint : 0);
+  const f = (p.swimming ? FLAG.swim : 0) | (p.airborne ? FLAG.air : 0) | (crouch && !p.sim.loaded ? FLAG.crouch : 0) | (sprint && !p.sim.loaded ? FLAG.sprint : 0)
+    | ((p.carrier?.sim.carrying ? p.carrier.prop!.code : 0) << HELD_SHIFT);
   return [Math.round(now), r2(g.x), r2(g.y), r2(g.z), r2(p.group.rotation.y), r2(p.vel.length()), f];
 }
 
@@ -67,6 +69,7 @@ export class Puppet {
   private lastR = 0; private lastV = 0;
   private motion: Motion = { speed: 0, swimming: false, t: 0, ground: (x, z) => this.ground(x, z) };
   private flat = false;
+  private held: RemoteHold;
   seen = performance.now();
 
   constructor(private scene: THREE.Scene, readonly name: string, readonly color: string) {
@@ -80,6 +83,7 @@ export class Puppet {
     this.group.add(this.tag);
     this.group.visible = false; // hasta la primera instantánea
     scene.add(this.group);
+    this.held = new RemoteHold(scene, this.group, () => this.avatar?.height ?? 1.7);
   }
 
   push(s: Snap, now: number) {
@@ -138,10 +142,12 @@ export class Puppet {
       mo.turn = Math.atan2(Math.sin(dr), Math.cos(dr)) / dt; mo.accel = (v - this.lastV) / dt;
     }
     this.lastR = r; this.lastV = v;
-    this.avatar?.update(dt, mo);
+    mo.hold = this.held.update(dt, f >> HELD_SHIFT);
+    if (this.avatar) this.avatar.update(dt, mo); else mo.hold?.pose(0);
   }
 
   dispose() {
+    this.held.clear();
     this.scene.remove(this.group);
     (this.tag.material as THREE.SpriteMaterial).map?.dispose();
     this.stand.geometry.dispose();
