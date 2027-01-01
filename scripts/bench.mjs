@@ -29,7 +29,12 @@ try {
   const errors = [];
   page.on('pageerror', (e) => { if (!errors.includes(e.message)) { errors.push(e.message); console.error('pageerror', e.message); } });
   page.on('console', (m) => { if (m.type() === 'error') { errors.push(m.text()); console.error('console', m.text()); } });
-  await page.addInitScript(() => { localStorage.setItem('portfolio-avatar-v1', 'null'); });
+  await page.addInitScript(() => {
+    localStorage.setItem('portfolio-avatar-v1', 'null');
+    // con window.__freeze el reloj del juego se para: nubes, viento y animaciones quietos
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf((t) => cb(window.__freeze ?? t));
+  });
   await page.goto(`http://localhost:${PORT}/?modo=3d&q=${q}`, { timeout: 300_000 });
   await page.waitForFunction(() => document.getElementById('hud')?.hidden === false, null, { timeout: 600_000, polling: 2000 });
   log('isla cargada');
@@ -38,6 +43,7 @@ try {
   await page.evaluate(() => {
     const d = window.__dbg;
     d.settings.set('resolution', 'medium'); // sin resolución adaptativa: todas las medidas con los mismos píxeles
+    d.settings.set('storm', 'never'); // sin lluvia: cambiaría la luz y los números entre una pasada y otra
     // cuenta los fotogramas dibujados de verdad y guarda sus contadores
     const render = d.post.render.bind(d.post);
     window.__frames = [];
@@ -54,6 +60,7 @@ try {
   }, [x, z, yaw, frames]);
 
   const calls = [], tris = [];
+  if (!flag('solo-saltos')) {
   for (let i = 0; i < ROUTE.length - 1; i++) for (let s = 0; s < STEPS; s++) {
     const [a, b] = [ROUTE[i], ROUTE[i + 1]], k = s / STEPS;
     const f = await goTo(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, 3);
@@ -92,13 +99,15 @@ try {
   }
 
   log('pasadas hechas');
+  }
   // saltos de la hierba: la cámara no se mueve; solo avanza el punto que manda sobre el nivel de detalle
-  await goTo(28, -34, 2.6, 20);
+  await goTo(28, -34, 2.6, 80); // que terminen de generarse los bloques
   log('en la pose de los saltos');
   await page.evaluate(() => {
     const d = window.__dbg, g = d.grass, update = g.update;
-    // solo terreno y hierba, y el tiempo del viento congelado
+    // solo terreno y hierba, y el tiempo congelado
     for (const o of d.scene.children) if (o !== g.group && !o.isLight) o.userData.wasVisible = o.visible, o.visible = o.name === 'terrain';
+    window.__freeze = performance.now();
     window.__focus = d.player.group.position.clone();
     window.__off = d.player.group.position.clone().set(0, 0, 0);
     // la cámara que dibuja está quieta; a la hierba se le dice que cámara y personaje avanzan a la vez, como al andar
@@ -136,7 +145,10 @@ try {
     }
     return res;
   }, shots);
-  result.saltosHierba = { pasos: diffs.length, pixelesQueCambianPct: { mediana: +pct(diffs, 0.5).toFixed(2), p95: +pct(diffs, 0.95).toFixed(2), max: +Math.max(...diffs).toFixed(2) } };
+  const worst = diffs.indexOf(Math.max(...diffs));
+  await writeFile(`${out}/salto-a.png`, Buffer.from(shots[worst], 'base64'));
+  await writeFile(`${out}/salto-b.png`, Buffer.from(shots[worst + 1], 'base64'));
+  result.saltosHierba = { pasos: diffs.length, peorPaso: worst, porPaso: diffs.map((v) => +v.toFixed(2)), pixelesQueCambianPct: { mediana: +pct(diffs, 0.5).toFixed(2), p95: +pct(diffs, 0.95).toFixed(2), max: +Math.max(...diffs).toFixed(2) } };
   result.errores = errors;
 } finally {
   await browser.close();

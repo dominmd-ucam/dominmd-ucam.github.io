@@ -16,7 +16,7 @@ const TRAIL_LIFE = 3.5; // segundos que tarda la hierba pisada en levantarse
  *  - el `rank` viaja en la escala Z de la instancia (1 + rank), así vale igual para WebGL y WebGPU sin atributos nuevos.
  */
 const KEEP_NEAR = 1.4, KEEP_FAR = 0.2, KEEP_BAND = 0.4; // con 0,4 cada hoja tarda unos 7 m andando en aparecer del todo
-const LEVELS = [0.1, 0.25, 0.45, 0.7, 1]; // densidades a las que se genera un bloque
+const LEVELS = [0.25, 0.6, 1]; // densidades a las que se genera un bloque
 const MARGIN = 6; // metros de adelanto: un bloque tiene sus hojas antes de que se vean
 const smooth = THREE.MathUtils.smoothstep;
 // degradado por altura: la raíz más oscura (oclusión entre hojas) y la punta más clara y amarilla, como en BotW
