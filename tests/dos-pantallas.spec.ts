@@ -14,16 +14,19 @@ test.describe('jugar en dos pantallas', () => {
   test('el invitado elige jugar en su móvil y los dos se ven moverse', async ({ browser, page, context }) => {
     test.setTimeout(500_000);
     const broker = fakeBroker();
-    const pc = await browser.newContext({ ...devices['Desktop Chrome'], viewport: { width: 640, height: 360 } }); // ventana pequeña: con la GPU emulada de CI, dibujar dos islas a la vez ahogaba la conexión (fallaba una de cada dos)
+    const pc = await browser.newContext({ ...devices['Desktop Chrome'], viewport: { width: 640, height: 360 } }); // ventana pequeña: menos que dibujar con la GPU emulada
     await broker.attach(pc);
     await broker.attach(context);
     for (const p of [pc, context]) await p.addInitScript(() => { try { localStorage.setItem('portfolio-avatar-v1', 'null'); } catch { /* */ } });
-    // diario de la conexión (candidatos, estados y ritmo de dibujo) para saber qué falla cuando falla
+    // diario de la conexión (candidatos y estados): se imprime si falla
     for (const c of [pc, context]) await c.addInitScript(() => {
       const log: string[] = ((window as unknown as { __rtc: string[] }).__rtc = []);
       const say = (m: string) => { if (log.length < 60) log.push(`${(performance.now() / 1000).toFixed(1)} ${m}`); };
-      let n = 0; const tick = () => { n++; requestAnimationFrame(tick); }; tick();
-      setInterval(() => { if (document.querySelector('.coop-chip, .coop-code')) say(`fps ${(n / 5).toFixed(1)}`); n = 0; }, 5000);
+      // pausa del dibujado (los fotogramas pedidos esperan a que se reanude)
+      const raf = window.requestAnimationFrame.bind(window), wait: FrameRequestCallback[] = [];
+      let paused = false;
+      window.requestAnimationFrame = (cb) => (paused ? wait.push(cb) : raf(cb));
+      (window as unknown as { __pause: (on: boolean) => void }).__pause = (on) => { paused = on; say(on ? 'sin dibujar' : 'dibujando'); if (!on) for (const cb of wait.splice(0)) raf(cb); };
       const Real = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Real {
         constructor(c?: RTCConfiguration) {
@@ -54,7 +57,12 @@ test.describe('jugar en dos pantallas', () => {
     await hudReady(page);
 
     // el PC lo lista como jugador en su móvil; el móvil dice con quién juega
-    try { await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil'); } finally { await diary(); }
+    // en la CI, con la GPU emulada, cada fotograma tarda de 1 a 3 s y los pasos de la conexión (uno por hueco) no caben en sus 20 s:
+    // las dos islas dejan de dibujar mientras se conectan
+    const pause = (on: boolean) => Promise.all([host, page].map((p) => p.evaluate((on) => (window as unknown as { __pause: (on: boolean) => void }).__pause(on), on)));
+    await pause(true);
+    try { await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil'); } catch (e) { await diary(); throw e; }
+    await pause(false);
     await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
 
     // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
