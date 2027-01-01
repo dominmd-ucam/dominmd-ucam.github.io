@@ -1,12 +1,8 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import type { Tier } from '../quality';
-
-const BASE = import.meta.env.BASE_URL;
-/** URL de tu servidor con los assets de calidad alta (opcional). Ej.: VITE_HQ_ASSETS_URL=https://assets.tudominio.com/portfolio/ */
-const HQ_BASE: string = (import.meta.env.VITE_HQ_ASSETS_URL as string | undefined) ?? '';
 
 let loader: GLTFLoader | null = null;
 
@@ -29,28 +25,23 @@ export function initAssets() {
   loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 }
 
-/** Carga cruda de un glTF (sin sustituir sombras ni nada): lo usa el avatar. */
-export function loadGLTF(url: string): Promise<GLTF> {
-  if (!loader) return Promise.reject(new Error('initAssets() no se ha llamado'));
-  return loader.loadAsync(url);
-}
+/** Una promesa por URL, guardada antes del primer await: dos peticiones a la vez comparten descarga y decodificación. */
+const cache = new Map<string, Promise<GLTF>>();
 
 /**
- * Carga un modelo por nombre. En calidad alta intenta primero tu servidor (HQ) y, si no está o falla,
- * usa la versión ligera de Pages. Devuelve null si no existe ninguna, para que el llamador use su modelo procedural.
+ * Carga un glTF. Cada llamada recibe su propia copia de la escena (nodos y esqueleto); geometrías, materiales y texturas
+ * se comparten, así que quien quiera repintar un material tiene que clonarlo antes.
+ * Con `keep: false` el archivo se olvida al terminar de cargar: para los kits grandes que se copian a otras geometrías.
  */
-export async function loadModel(name: string, tier: Tier): Promise<THREE.Group | null> {
-  const candidates: string[] = [];
-  if (tier === 'high' && HQ_BASE) candidates.push(`${HQ_BASE.replace(/\/?$/, '/')}${name}.glb`);
-  candidates.push(`${BASE}models/${name}.glb`);
-  for (const url of candidates) {
-    try {
-      const gltf = await loadGLTF(url);
-      gltf.scene.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; }
-      });
-      return gltf.scene;
-    } catch { /* probamos el siguiente */ }
+export function loadGLTF(url: string, { keep = true } = {}): Promise<GLTF> {
+  if (!loader) return Promise.reject(new Error('initAssets() no se ha llamado'));
+  let file = cache.get(url);
+  if (!file) {
+    const p = loader.loadAsync(url);
+    // si falla, el siguiente intento vuelve a pedirlo
+    p.then(() => { if (!keep) cache.delete(url); }, () => cache.delete(url));
+    cache.set(url, p);
+    file = p;
   }
-  return null;
+  return file.then((g) => ({ ...g, scene: cloneSkinned(g.scene) as THREE.Group }));
 }

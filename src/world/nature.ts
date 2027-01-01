@@ -506,7 +506,7 @@ export function buildNature(scene: THREE.Scene, obstacles: Obstacle[], tier: Tie
   let plantedOk!: () => void;
   const planted = new Promise<void>((ok) => { plantedOk = ok; });
   const ready = (async () => {
-    const gltf = await loadGLTF(`${BASE}megakit.glb`);
+    const gltf = await loadGLTF(`${BASE}megakit.glb`, { keep: false }); // se copia a BatchedMesh: no hace falta retener el original
     // geometrías por modelo y material
     const parts = new Map<Kit, Map<string, THREE.BufferGeometry>>(), lodParts = new Map<Kit, Map<string, THREE.BufferGeometry>>();
     const mats = new Map<string, THREE.MeshStandardMaterial>();
