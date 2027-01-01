@@ -18,6 +18,23 @@ test.describe('jugar en dos pantallas', () => {
     await broker.attach(pc);
     await broker.attach(context);
     for (const p of [pc, context]) await p.addInitScript(() => { try { localStorage.setItem('portfolio-avatar-v1', 'null'); } catch { /* */ } });
+    // diario de la conexión (candidatos, estados y ritmo de dibujo) para saber qué falla cuando falla
+    for (const c of [pc, context]) await c.addInitScript(() => {
+      const log: string[] = ((window as unknown as { __rtc: string[] }).__rtc = []);
+      const say = (m: string) => { if (log.length < 60) log.push(`${(performance.now() / 1000).toFixed(1)} ${m}`); };
+      let n = 0; const tick = () => { n++; requestAnimationFrame(tick); }; tick();
+      setInterval(() => { if (document.querySelector('.coop-chip, .coop-code')) say(`fps ${(n / 5).toFixed(1)}`); n = 0; }, 5000);
+      const Real = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Real {
+        constructor(c?: RTCConfiguration) {
+          super(c); say('nueva');
+          this.addEventListener('icecandidate', (e) => say(`cand ${e.candidate ? `${e.candidate.type} ${e.candidate.protocol} ${e.candidate.address?.endsWith('.local') ? 'mdns' : 'ip'}` : 'fin'}`));
+          this.addEventListener('icecandidateerror', (e) => say(`cand error ${e.errorCode} ${e.url}`));
+          for (const k of ['iceConnectionState', 'connectionState', 'signalingState'] as const) this.addEventListener(k.toLowerCase().replace('state', 'statechange') as 'iceconnectionstatechange', () => say(`${k} ${this[k]}`));
+        }
+        addIceCandidate(c?: RTCIceCandidateInit | null) { say(`recibe ${c?.candidate?.split(' ').slice(2, 8).join(' ') ?? 'fin'}`); return super.addIceCandidate(c ?? undefined); }
+      };
+    });
     const host = await pc.newPage();
     await host.goto('./?modo=3d&q=low'); // gráficos bajos: con la GPU emulada de CI las dos islas a la vez van muy justas
     await hudReady(host);
@@ -28,6 +45,7 @@ test.describe('jugar en dos pantallas', () => {
     // para el informe si algo falla: lo que dicen los dos sobre la conexión
     const logs: string[] = [];
     for (const [who, p] of [['pc', host], ['móvil', page]] as const) { p.on('console', (m) => { if (m.type() !== 'log' || /coop|peer|ice|turn/i.test(m.text())) logs.push(`${who} ${m.type()}: ${m.text().slice(0, 200)}`); }); p.on('pageerror', (e) => logs.push(`${who} error: ${e.message.slice(0, 200)}`)); }
+    const diary = async () => { for (const [who, p] of [['pc', host], ['móvil', page]] as const) console.log(`${who}: ${await p.evaluate(() => (window as unknown as { __rtc: string[] }).__rtc.join(' | '))}`); };
     await page.goto(`./mando.html?sala=${code}&q=low`);
     await expect(page.locator('#solo')).toBeVisible();
     await page.fill('#name', 'Lucía');
@@ -36,7 +54,7 @@ test.describe('jugar en dos pantallas', () => {
     await hudReady(page);
 
     // el PC lo lista como jugador en su móvil; el móvil dice con quién juega
-    await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil');
+    try { await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil'); } finally { await diary(); }
     await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
 
     // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
