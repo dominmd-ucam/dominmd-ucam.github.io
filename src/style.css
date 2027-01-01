@@ -307,3 +307,5 @@ body.touring .acts, body.touring .hint, body.touring .counter, body.touring #pro
 body.touring #tourBtn { background: var(--coral); }
 @media (max-width: 640px) { .tour-title { font-size: 19px; } .tour-body { font-size: 14px; } }
 .replay-box { position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 64px); transform: translateX(-50%); z-index: 5; max-width: calc(100vw - 24px); padding: .35em 1em; font: 700 13px var(--body); color: var(--foam); background: rgba(15, 52, 64, .82); }
+/* con la brújula del paseo son cinco botones arriba: en un móvil vertical se estrechan para no tapar el nombre */
+@media (max-width: 420px) { .hud-btns { gap: 4px; right: 10px; } .hud-btns .hex { width: 44px; } }

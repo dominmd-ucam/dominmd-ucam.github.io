@@ -51,11 +51,11 @@ test('F8 guarda los últimos segundos y la repetición da los mismos pasos', asy
   await page.keyboard.up('KeyD');
   await page.waitForTimeout(800);
   await page.keyboard.up('KeyW');
-  await page.waitForTimeout(600);
-  const end = await pos(page);
+  await page.waitForTimeout(1500); // que acabe de frenar
   const download = page.waitForEvent('download');
   await page.keyboard.press('F8');
   const file = await download;
+  const end = await pos(page);
   expect(file.suggestedFilename()).toMatch(/^repeticion-.*\.json$/);
   const rec = JSON.parse(await (await import('node:fs/promises')).readFile(await file.path(), 'utf8'));
   expect(rec.steps).toBeGreaterThan(60);
