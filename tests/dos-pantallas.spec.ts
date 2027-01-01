@@ -73,7 +73,7 @@ test.describe('jugar en dos pantallas', () => {
       const me = d.player.group.position;
       return other?.group.visible ? { x: other.group.position.x, z: other.group.position.z, mx: me.x, mz: me.z } : null;
     }, who);
-    await expect.poll(() => near(page, 'guest'), { timeout: 30_000 }).not.toBeNull();
+    await expect.poll(() => near(page, 'guest'), { timeout: 90_000 }).not.toBeNull();
     const seenFromGuest = (await near(page, 'guest'))!;
     expect(Math.hypot(seenFromGuest.x - hostPos.x, seenFromGuest.z - hostPos.z)).toBeLessThan(0.6);
     expect(Math.hypot(seenFromGuest.mx - hostPos.x, seenFromGuest.mz - hostPos.z)).toBeLessThan(4);
@@ -88,8 +88,8 @@ test.describe('jugar en dos pantallas', () => {
     for (let i = 1; i <= 6; i++) await touch('touchMove', 80, 600 - i * 8);
     await page.waitForTimeout(2500);
     await page.screenshot({ path: 'test-results/dos-pantallas-movil.png' });
-    await touch('touchEnd', 80, 552);
-    await expect.poll(async () => { const n = await near(host, 'host'); return n ? Math.hypot(n.x - before.x, n.z - before.z) : 0; }, { timeout: 10_000 }).toBeGreaterThan(2);
+    await expect.poll(async () => { const n = await near(host, 'host'); return n ? Math.hypot(n.x - before.x, n.z - before.z) : 0; }, { timeout: 60_000 }).toBeGreaterThan(2);
+    await touch('touchEnd', 80, 552); // se suelta cuando el PC ya lo ha visto: con la CI a menos de un fotograma por segundo, un tiempo fijo no vale
     await host.screenshot({ path: 'test-results/dos-pantallas-pc.png' });
 
     // sale de la partida: el PC lo quita y el móvil sigue jugando solo

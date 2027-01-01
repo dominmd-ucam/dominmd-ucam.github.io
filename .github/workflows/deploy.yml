@@ -37,7 +37,7 @@ jobs:
       # pruebas de humo (tests/smoke.spec.ts): versión clásica en español e inglés y arranque de la isla 3D,
       # en escritorio y en móvil vertical 390x844. Si fallan, no se despliega
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --project=dos-pantallas --no-deps --retries=0 --repeat-each=3 # TEMPORAL: diagnóstico
+      - run: npx playwright test --project=dos-pantallas --no-deps --retries=0 --repeat-each=3 --workers=1 # TEMPORAL: diagnóstico
         env:
           CI: true
       - if: failure()
