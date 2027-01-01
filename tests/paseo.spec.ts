@@ -20,12 +20,15 @@ test('el paseo guiado enseña la isla solo y devuelve el mando al tocar un contr
   // los botones táctiles se esconden mientras dura
   if (isMobile) await expect(page.locator('#jumpBtn')).toBeHidden();
   const [x0, z0] = await pos(page);
+  // la CI dibuja con GPU emulada a muy pocos fps: se acelera el reloj de las reglas (la repetición es la misma, por pasos)
+  await page.evaluate(() => (window as unknown as { __dbg: { fast(k: number): void } }).__dbg.fast(8));
   // a la plaza: segunda parada
   await expect(tour.locator('.tour-title')).toHaveText('La plaza', { timeout: 120_000 });
   const [x1, z1] = await pos(page);
   expect(Math.hypot(x1 - x0, z1 - z0)).toBeGreaterThan(5);
   expect(await page.evaluate(() => (window as unknown as { __dbg: { achievements: { has(id: string): boolean } } }).__dbg.achievements.has('steps'))).toBe(false);
 
+  await page.evaluate(() => (window as unknown as { __dbg: { fast(k: number): void } }).__dbg.fast(1));
   // tocar un control: el paseo se para y el personaje se queda donde estaba
   if (isMobile) await page.touchscreen.tap(300, 400); else await page.keyboard.press('KeyW');
   await expect(tour).toBeHidden();
