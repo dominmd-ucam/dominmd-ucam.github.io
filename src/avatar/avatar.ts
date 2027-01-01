@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { loadGLTF } from '../assets/loader';
 import { BodyRig, cleanBody, type BodyShape } from './body';
 import { HERO_BONES, HERO_BUILD, HERO_FILE, HERO_SKIRT, HERO_ZONES, PAINT_GAIN, cleanHeroBody, heightOf, heroColor, heroHeight, type HeroConfig, type Zone } from './hero';
@@ -17,17 +15,8 @@ const DRIVE = 'hipsDrive';
 const TOUCHED = ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head', ...['Left', 'Right'].flatMap((s) => ['Shoulder', 'Arm', 'ForeArm', 'UpLeg', 'Leg', 'Foot', 'ToeBase'].map((b) => s + b))];
 const FOOT_FIX = -9 * Math.PI / 180;
 
-/** Caché compartida por todos los avatares (el del juego y el de las miniaturas del selector): cada .glb se descarga y se procesa una sola vez. */
-const files = new Map<string, Promise<GLTF>>();
-function file(name: string): Promise<GLTF> {
-  let p = files.get(name);
-  if (!p) {
-    p = loadGLTF(`${BASE}${name}.glb`);
-    p.catch(() => files.delete(name)); // si falla, el siguiente intento vuelve a pedirlo
-    files.set(name, p);
-  }
-  return p;
-}
+/** La caché de assets/loader.ts hace que cada .glb se descargue y decodifique una sola vez (avatar del juego, invitados y miniaturas del selector). */
+const file = (name: string) => loadGLTF(`${BASE}${name}.glb`);
 /** Malla de un aventurero tal como sale del archivo: con ella se rehacen las medidas. */
 interface HeroMesh { geo: THREE.BufferGeometry; inv: THREE.Matrix4[]; extra: THREE.Bone[]; hang: number[] }
 export interface Motion {
@@ -118,7 +107,7 @@ export class Avatar {
     ]);
     // Poses.glb (211 KB) solo hace falta si no llegaron las animaciones
     const poses = moves ? null : await file('Poses').catch(() => null);
-    const arm = cloneSkinned(armGltf.scene); // copia propia: los huesos se mueven a este avatar
+    const arm = armGltf.scene; // copia propia de este avatar: los huesos se mueven aquí
     const hips = arm.getObjectByName('mixamorigHips');
     const plane = arm.getObjectByName('Plane') as THREE.SkinnedMesh | undefined;
     if (!hips || !plane) throw new Error('Armature.glb sin Hips o Plane');

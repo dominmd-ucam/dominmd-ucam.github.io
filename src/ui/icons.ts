@@ -14,4 +14,3 @@ export const ICONS = {
   pause: svg('<polygon points="6,4 10,3 10,21 6,20" fill="#0f3440"/><polygon points="14,3 18,4 18,20 14,21" fill="#0f3440"/>'),
   project: svg('<polygon points="3,7 12,3 21,7 21,17 12,21 3,17" fill="#7fe0d6"/><polygon points="12,3 21,7 12,11 3,7" fill="#b9f2ea"/><polygon points="12,11 21,7 21,17 12,21" fill="#1fb5b0"/>'),
 };
-export type IconName = keyof typeof ICONS;
