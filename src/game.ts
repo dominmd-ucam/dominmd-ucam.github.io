@@ -73,6 +73,7 @@ dawn.sun.castShadow = q.shadows;
 dawn.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
 const sc = dawn.sun.shadow.camera;
 const SH = q.ultra ? 42 : 30; // en ultra la sombra cubre más (con el mapa de 4096 sigue nítida)
+dawn.shadowHalf = SH;
 sc.left = -SH; sc.right = SH; sc.top = SH; sc.bottom = -SH; sc.near = 1; sc.far = 150;
 dawn.sun.shadow.bias = -0.0004; dawn.sun.shadow.normalBias = 0.04;
 gfx.initShadows(dawn.sun); // la sombra se recalcula a ritmo propio (ver el bucle)
@@ -562,7 +563,7 @@ function frame(timestamp: number) {
   storm?.shake.apply(camera, dt); // siempre después de lookAt: solo gira la imagen, no afecta al control
 
   storm?.update(dt, t, player, coop.runners());
-  dawn.update(pp, t);
+  dawn.update(pp, t, camera);
   terrainTime.value = t;
   landmarks.update(t, 0.35);
   diorama.update(t);
