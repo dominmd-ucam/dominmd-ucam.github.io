@@ -629,10 +629,10 @@ export class Avatar {
     this.armature.updateWorldMatrix(true, false);
     const meshes = [...this.slots.values()].flatMap((g) => g.children as THREE.SkinnedMesh[]);
     // lo que falte para llegar lo pone la espalda, no los brazos estirados: los personajes de brazos cortos se inclinan más
-    for (let i = 0, lean = 0; i < 6 && h.weight > 0 && lean < 0.8; i++) {
+    for (let i = 0, lean = 0; i < 8 && h.weight > 0 && lean < 1; i++) {
       const miss = this.grip.missing(h, this.armature, meshes) + 1;
       if (miss <= 0) break;
-      const more = Math.min(0.3, miss * 0.022);
+      const more = Math.min(0.3, miss * 0.035);
       lean += more;
       this.swing('mixamorigSpine', more * 0.5 * h.weight); this.swing('mixamorigSpine1', more * 0.5 * h.weight); this.swing('mixamorigNeck', -more * 0.4 * h.weight);
     }
