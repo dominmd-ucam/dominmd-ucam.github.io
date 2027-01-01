@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, VignetteEffect } from 'postprocessing';
+import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import type { Quality } from './quality';
 import { GodRaysEffect } from './godrays';
 import { DAWN_GRADE, LOGC, LUT_SIZE, bakeGrade, type Grade } from './grade';
