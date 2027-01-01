@@ -263,6 +263,7 @@ function roundNormals(g: THREE.BufferGeometry) {
 function patchFoliage(m: THREE.MeshStandardMaterial, uTime: { value: number }, uAlpha: { value: number }, uPlayer: { value: THREE.Vector3 }, amp: number, tint?: THREE.Color) {
   const uTint = { value: tint ?? new THREE.Color(1, 1, 1) };
   tagTsl(m, 'foliage', { uTime, uAlpha, uPlayer, uTint }, { amp, tint: !!tint });
+  m.defines = { ...m.defines, TOON_SSS: '' }; // a contraluz, el sol atraviesa las hojas (toon.ts)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime; sh.uniforms.uAlpha = uAlpha; sh.uniforms.uPlayer = uPlayer; sh.uniforms.uTint = uTint;
     sh.vertexShader = sh.vertexShader

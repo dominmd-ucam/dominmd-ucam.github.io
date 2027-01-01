@@ -3,6 +3,7 @@ import type GUI from 'lil-gui';
 import type { Dawn } from './world/dawn';
 import type { Water } from './world/water';
 import type { Post } from './post';
+import { DAWN_GRADE, type Grade } from './grade';
 
 export interface TuneTargets {
   dawn: Dawn;
@@ -31,7 +32,7 @@ export async function openTune(t: TuneTargets): Promise<void> {
     solElevacion: 14, solAcimut: 145, solIntensidad: t.dawn.sun.intensity, solColor: '#' + t.dawn.sun.color.getHexString(),
     hemiIntensidad: t.dawn.hemi.intensity, entorno: t.scene.environmentIntensity,
     nieblaDensidad: fog.density, nieblaColor: '#' + fog.color.getHexString(),
-    saturacion: fx?.hue.saturation ?? 0, contraste: fx?.contrast.contrast ?? 0, brillo: fx?.contrast.brightness ?? 0,
+    color: { ...DAWN_GRADE },
     bloomIntensidad: fx?.bloom.intensity ?? 0, bloomUmbral: fx?.bloom.luminanceMaterial.threshold ?? 0,
     contornos: (fx?.ink.uniforms.get('strength')?.value as number | undefined) ?? 0,
     vinetaOscuridad: fx?.vignette.darkness ?? 0, vinetaRadio: fx?.vignette.offset ?? 0,
@@ -39,7 +40,7 @@ export async function openTune(t: TuneTargets): Promise<void> {
     aguaSomera: '#' + (t.water.uniformSets[0].uShallow.value as THREE.Color).getHexString(),
     aguaProfunda: '#' + (t.water.uniformSets[0].uDeep.value as THREE.Color).getHexString(),
   };
-  const initial = { ...p };
+  const initial = { ...p, ...DAWN_GRADE };
 
   const sets = <T>(fn: (u: Record<string, THREE.IUniform>) => T) => t.water.uniformSets.forEach(fn);
   const setSun = () => t.dawn.setSun(p.solElevacion, p.solAcimut);
@@ -59,11 +60,16 @@ export async function openTune(t: TuneTargets): Promise<void> {
 
   if (fx) {
     const pp = gui.addFolder('Postprocesado');
-    pp.add(p, 'saturacion', -0.5, 1, 0.01).onChange((v: number) => { fx.hue.saturation = v; });
-    pp.add(p, 'contraste', -0.5, 0.6, 0.01).onChange((v: number) => { fx.contrast.contrast = v; });
-    pp.add(p, 'brillo', -0.3, 0.3, 0.01).onChange((v: number) => { fx.contrast.brightness = v; });
+    const regrade = () => t.post.setGrade?.(p.color as Grade);
+    pp.add(p.color, 'saturation', -0.5, 0.9, 0.01).name('saturación').onChange(regrade);
+    pp.add(p.color, 'contrast', -0.5, 0.6, 0.01).name('contraste').onChange(regrade);
+    pp.add(p.color, 'temp', -1, 1, 0.01).name('temperatura').onChange(regrade);
+    pp.add(p.color, 'tint', -1, 1, 0.01).name('matiz').onChange(regrade);
+    pp.add(p.color, 'split', 0, 1, 0.01).name('tonos partidos').onChange(regrade);
+    pp.addColor(p.color, 'shadows').name('tono de sombras').onChange(regrade);
+    pp.addColor(p.color, 'highlights').name('tono de luces').onChange(regrade);
     pp.add(p, 'bloomIntensidad', 0, 2, 0.01).name('bloom').onChange((v: number) => { fx.bloom.intensity = v; });
-    pp.add(p, 'bloomUmbral', 0.3, 2, 0.01).name('bloom: umbral').onChange((v: number) => { fx.bloom.luminanceMaterial.threshold = v; });
+    pp.add(p, 'bloomUmbral', 0.3, 4, 0.01).name('bloom: umbral').onChange((v: number) => { fx.bloom.luminanceMaterial.threshold = v; });
     pp.add(p, 'contornos', 0, 1, 0.01).name('contornos').onChange((v: number) => { fx.ink.uniforms.get('strength')!.value = v; });
     pp.add(p, 'vinetaOscuridad', 0, 1, 0.01).name('viñeta').onChange((v: number) => { fx.vignette.darkness = v; });
     pp.add(p, 'vinetaRadio', 0, 1, 0.01).name('viñeta: radio').onChange((v: number) => { fx.vignette.offset = v; });

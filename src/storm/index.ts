@@ -3,6 +3,7 @@ import type { Gfx } from '../gfx';
 import { getTsl } from '../gfx/tag';
 import type { Dawn } from '../world/dawn';
 import type { Post } from '../post';
+import { STORM_GRADE } from '../grade';
 import type { Quality } from '../quality';
 import type { Ambience } from '../audio';
 import type { StormMode } from '../settings';
@@ -76,6 +77,7 @@ export class Storm {
     this.spray = new Spray(lvl < 2 ? 110 : 260, this.sky);
     scene.add(this.clouds.dome, this.streaks.mesh, this.splashes.mesh, this.bolt.mesh, this.spray.mesh);
     post.attachStorm?.(this.sky);
+    post.setMood?.(STORM_GRADE, 0); // hornea ya su LUT: hacerlo al llegar la tormenta daría un tirón
     const fog = scene.fog as THREE.FogExp2;
     this.base = {
       sun: dawn.sun.color.clone(), sunI: dawn.sun.intensity, hemiSky: dawn.hemi.color.clone(), hemiGround: dawn.hemi.groundColor.clone(), hemiI: dawn.hemi.intensity,
@@ -199,7 +201,7 @@ export class Storm {
     wetA[3] = this.rain;
     const any = this.cover > 0 || wetA[0] > 0 || wetA[2] > 0;
     if (!any) {
-      if (this.dirty) { this.dirty = false; this.light(0, 0); setSwell(0, 0); this.post.setStorm?.(0, 0, 0, 0.5); this.clouds.dome.visible = this.streaks.mesh.visible = this.splashes.mesh.visible = false; this.audio.setRain(0, false); }
+      if (this.dirty) { this.dirty = false; this.light(0, 0); setSwell(0, 0); this.post.setStorm?.(0, 0, 0); this.post.setMood?.(STORM_GRADE, 0); this.clouds.dome.visible = this.streaks.mesh.visible = this.splashes.mesh.visible = false; this.audio.setRain(0, false); }
       this.shake.enabled = this.flashes;
       return;
     }
@@ -231,7 +233,8 @@ export class Storm {
     for (const g of guests) this.feet(t, g);
     this.spray.update(t);
     this.audio.setRain(this.rain, cave);
-    this.post.setStorm?.(Math.max(k, wetA[2] > 0 ? 0.001 : 0), cave ? 0 : this.rain, cave ? 0 : flash, this.dawn.exposure);
+    this.post.setStorm?.(Math.max(k, wetA[2] > 0 ? 0.001 : 0), cave ? 0 : this.rain, cave ? 0 : flash);
+    this.post.setMood?.(STORM_GRADE, k);
   }
 
   /** Cada 0,8 m recorridos es una pisada, alternando pies. */

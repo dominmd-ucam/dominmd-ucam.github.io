@@ -5,6 +5,7 @@ import { waveHeight } from './water';
 import { batchStatic } from './batch';
 import { placeHouse } from './houses';
 import { roughen, stoneGeometry, stoneMaterial } from './stone';
+import { addGlow, type GlowLight } from '../glow';
 
 const mat = (color: string, o: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...o });
@@ -68,12 +69,14 @@ export function buildLandmarks(scene: THREE.Object3D): Landmarks {
     pivot.children[1].rotation.y = Math.PI;
     g.add(pivot);
     const light = new THREE.PointLight('#ffd36a', 0, 30, 2); light.position.y = top; g.add(light);
+    const halo = addGlow(new THREE.Vector3(lx, g.position.y + top, lz), '#ffd36a', 0, 9);
     batchStatic(g);
     scene.add(g);
     obstacles.push({ x: lx, z: lz, r: 1.5 });
     ticks.push((t, night) => {
       const on = THREE.MathUtils.smoothstep(night, 0.25, 0.7);
-      glassM.emissiveIntensity = on * 3;
+      glassM.emissiveIntensity = on * 8;
+      halo.power = on * 0.8;
       beamM.opacity = on * 0.22;
       light.intensity = on * 14;
       light.visible = on > 0.01; // una luz apagada fuera de la escena no cuesta nada en los shaders
@@ -170,7 +173,7 @@ export function buildLandmarks(scene: THREE.Object3D): Landmarks {
   {
     const flameM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb347').multiplyScalar(3) });
     const spots: [number, number][] = [[-12, -8], [-4.5, -4.5], [0.5, 6], [5, 13.5], [-12, 2], [14.5, 9.2]];
-    const flames: THREE.Mesh[] = [];
+    const flames: THREE.Mesh[] = [], halos: GlowLight[] = [];
     for (const [x, z] of spots) {
       const h = heightAt(x, z);
       if (h < 0.5) continue;
@@ -178,13 +181,15 @@ export function buildLandmarks(scene: THREE.Object3D): Landmarks {
       add(g, new THREE.CylinderGeometry(0.05, 0.07, 1.7, 6), WOOD_D, 0, 0.85, 0);
       add(g, new THREE.CylinderGeometry(0.16, 0.09, 0.22, 7), mat('#5b3b22'), 0, 1.75, 0);
       const f = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.38, 6), flameM); f.userData.dynamic = true; f.position.y = 2.0; g.add(f); flames.push(f);
+      halos.push(addGlow(new THREE.Vector3(x, h + 2, z), '#ff9a3c', 0.02, 2));
       scene.add(g);
     }
     const lamp = new THREE.PointLight('#ffa64a', 0, 14, 2); lamp.position.set(-13.2, 2.2, -2.2); scene.add(lamp);
     ticks.push((t, night) => {
       const on = THREE.MathUtils.smoothstep(night, 0.1, 0.6);
-      flameM.color.copy(FLAME).multiplyScalar(0.6 + on * 3.4); // el color base está precalculado: color.set(string) analiza el texto en cada llamada
+      flameM.color.copy(FLAME).multiplyScalar(5); // el color base está precalculado: color.set(string) analiza el texto en cada llamada
       for (const f of flames) { const k = 1 + Math.sin(t * 10 + f.position.x * 7) * 0.12; f.scale.set(1 / k, k, 1 / k); }
+      for (const g of halos) g.power = (0.02 + on * 0.25) * (1 + Math.sin(t * 10 + g.pos.x * 7) * 0.12);
       lamp.intensity = on * 5 * (0.9 + Math.sin(t * 9) * 0.1);
       lamp.visible = on > 0.01;
     });
