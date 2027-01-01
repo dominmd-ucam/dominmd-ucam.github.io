@@ -99,6 +99,8 @@ export class Storm {
     if (mode !== this.mode) { this.mode = mode; if (mode === 'auto' && !this.active) this.clock = 150; }
     this.flashes = flashes; this.shake.enabled = flashes;
   }
+  /** lo que solo se ve de cerca: no se dibuja en el reflejo del mar */
+  get nearOnly(): THREE.Object3D[] { return [this.streaks.mesh, this.splashes.mesh, this.spray.mesh]; }
   get on() { return this.active; }
   /** Cuánta agua hay en el suelo (0–1): decide si una pisada levanta polvo o salpica. */
   get wetness() { return wetA[0]; }

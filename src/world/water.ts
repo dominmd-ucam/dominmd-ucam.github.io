@@ -63,6 +63,9 @@ uniform vec4 uRipple[6]; // x, z, instante de inicio, intensidad
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uRain;
+uniform sampler2D uRefl;
+uniform mat4 uReflM;
+uniform float uReflK; // 0 = sin reflejo plano (se usa el color del cielo)
 varying vec3 vWorld;
 varying vec3 vNormal;
 varying float vCrest;
@@ -91,6 +94,15 @@ void main() {
   vec3 R = reflect(-V, N);
   vec3 skyRef = mix(uHorizon, uZenith, pow(clamp(R.y, 0.0, 1.0), 0.45));
   float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  if (uReflK > 0.0) {
+    // se lee en pantalla y se desplaza con la pendiente de la ola, más cerca de la cámara que lejos
+    vec4 rp = uReflM * vec4(vWorld.x, 0.0, vWorld.z, 1.0);
+    vec2 ruv = rp.xy / rp.w + N.xz * vec2(0.35, 0.5) / (1.0 + dist0 * 0.06);
+    vec2 e = smoothstep(vec2(0.0), vec2(0.04), ruv) * smoothstep(vec2(1.0), vec2(0.96), ruv);
+    vec3 rc = texture2D(uRefl, clamp(ruv, 0.0, 1.0)).rgb;
+    skyRef = mix(skyRef, rc * 0.5, uReflK * e.x * e.y);
+    fres = max(fres, 0.6 * uReflK);
+  }
   col = mix(col, skyRef, 0.12 + fres * 0.6);
   float sunR = max(dot(reflect(-uSunDir, N), V), 0.0);
   col += uSunColor * smoothstep(0.3, 0.45, pow(sunR, 60.0)) * 0.7; // brillo del sol recortado, como pintado
@@ -206,6 +218,9 @@ export function buildWater(sunDir: THREE.Vector3): Water {
     uRipple: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -99, 0)) },
     uSunDir: { value: sunDir.clone() },
     uSunColor: { value: new THREE.Color('#fff2cf') },
+    uRefl: { value: null as THREE.Texture | null },
+    uReflM: { value: new THREE.Matrix4() },
+    uReflK: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false });
   tagTsl(mat, 'water', uniforms);

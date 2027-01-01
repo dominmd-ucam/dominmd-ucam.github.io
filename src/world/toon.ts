@@ -14,7 +14,22 @@ import * as THREE from 'three';
  * y Bouchard (GDC 2011): la luz entra por detrás, se desvía hacia la normal y sale hacia la cámara.
  * Debe llamarse antes de compilar el primer material.
  */
-export function installToon() {
+export function installToon(softShadows: boolean) {
+  if (softShadows) {
+    // Sombras que se ablandan con la distancia (PCSS, Fernando 2005): nítidas al pie de lo que las da y suaves lejos. El mapa usa un
+    // muestreador de comparación y no deja leer la profundidad, así que en vez de medir la del que tapa se pregunta a cuatro puntos
+    // «¿hay algo que tape a más de 2 m? ¿y a más de 9?», y la penumbra crece con la respuesta. 149 m es el fondo de la cámara del sol.
+    const c = THREE.ShaderChunk.shadowmap_pars_fragment, a = 'float radius = shadowRadius * texelSize.x;';
+    if (!c.includes(a)) console.warn('sombra suave: el shader de three ha cambiado, se queda el borde de siempre');
+    THREE.ShaderChunk.shadowmap_pars_fragment = c.replace(a, `
+        float phiB = interleavedGradientNoise( gl_FragCoord.yx ) * PI2, far1 = 0.0, far2 = 0.0;
+        for ( int b = 0; b < 4; b ++ ) {
+          vec2 o = shadowCoord.xy + vogelDiskSample( b, 4, phiB ) * 9.0 * texelSize.x;
+          far1 += 1.0 - texture( shadowMap, vec3( o, shadowCoord.z - 2.0 / 149.0 ) );
+          far2 += 1.0 - texture( shadowMap, vec3( o, shadowCoord.z - 9.0 / 149.0 ) );
+        }
+        float radius = ( 1.0 + far1 + far2 * 1.75 ) * texelSize.x;`);
+  }
   const chunk = THREE.ShaderChunk.lights_physical_pars_fragment;
   const from = 'vec3 irradiance = dotNL * directLight.color;';
   if (!chunk.includes(from)) { console.warn('toon: el shader de three ha cambiado, se usa el sombreado normal'); return; }
