@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tagTsl } from '../gfx/tag';
 import { afterReveal, loadGLTF } from '../assets/loader';
 import type { Tier } from '../quality';
+import type { Canopy } from './bounceGrid';
 import { BIOMES, CAVE, CLEARINGS, ISLAND_R, RESERVED, STONE_PATHS, biomeWeights, caveLocal, heightAt, islandRadius, pathDist, polar, type Biome } from './terrain';
 import type { Obstacle } from './props';
 
@@ -449,6 +450,8 @@ export interface Nature {
   /** ¿está el punto (la cámara) dentro de alguna copa? */
   blocks(p: THREE.Vector3): boolean;
   setInkMask(on: boolean): void;
+  /** copas de los árboles como esferas (a partir de `planted`) */
+  canopies(): Canopy[];
   ready: Promise<void>;
   /** árboles, plantas y rocas ya en la escena (los modelos de Sketchfab llegan después, tras la pantalla de carga) */
   planted: Promise<void>;
@@ -654,6 +657,12 @@ export function buildNature(scene: THREE.Scene, obstacles: Obstacle[], tier: Tie
       }
       for (const f of floats) { f.o.position.y = f.y + Math.sin(t * 0.35 + f.ph) * 0.6; f.o.rotation.y += 0.0004; }
     },
+    canopies: () => trees.flatMap((t) => {
+      const k = crowns.get(t.kit);
+      if (!k) return [];
+      const cs = Math.cos(t.rot), sn = Math.sin(t.rot);
+      return [{ x: t.x + (k.x * cs + k.z * sn) * t.s, y: t.y + ((k.y0 + k.y1) / 2) * t.s, z: t.z + (-k.x * sn + k.z * cs) * t.s, r: k.r * t.s }];
+    }),
     setInkMask: (on) => { uAlpha.value = on ? 0 : 1; },
     blocks: (p) => {
       for (const t of trees) {

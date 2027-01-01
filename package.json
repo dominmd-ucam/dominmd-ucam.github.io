@@ -11,6 +11,7 @@
     "avatar:optimize": "node scripts/optimize-avatar.mjs",
     "bench": "node scripts/bench.mjs",
     "og:image": "node scripts/og-image.mjs",
+    "light:bake": "node scripts/bake-cave.mjs",
     "captures": "node scripts/captures.mjs",
     "lint": "oxlint src scripts tests test-unit server",
     "deadcode": "knip",
