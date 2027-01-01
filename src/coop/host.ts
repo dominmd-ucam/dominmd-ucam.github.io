@@ -116,6 +116,8 @@ export class Coop {
 
   get open() { return !this.panel.hidden; }
   get count() { return this.guests.size; }
+  /** personajes de los invitados (para el agua que levantan al correr) */
+  *runners() { for (const g of this.guests.values()) yield g.player; }
 
   toggle(on = this.panel.hidden === true) {
     this.panel.hidden = !on;
