@@ -81,6 +81,8 @@ solo.addEventListener('click', () => {
   u.searchParams.set('modo', '3d');
   u.searchParams.set('unirse', code);
   if (kind === 'local') u.searchParams.set('enlace', 'local');
+  const forced = params.get('q'); // nivel de gráficos forzado (pruebas): pasa a la isla
+  if (forced) u.searchParams.set('q', forced);
   location.href = u.href;
 });
 go.addEventListener('click', () => {

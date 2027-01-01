@@ -87,6 +87,7 @@ export class CoopGuest {
       try { this.link = await joinRoom(this.kind, this.code); break; }
       catch (e) {
         const why: JoinFail = e instanceof JoinError ? e.why : 'broker';
+        console.warn(`coop: intento ${i} de unirse fallido (${why})`, e);
         if (i < tries && !this.wantOut) { await sleep(why === 'missing' ? 3000 : 1500); continue; }
         this.say(ADVICE[why], true); return;
       }

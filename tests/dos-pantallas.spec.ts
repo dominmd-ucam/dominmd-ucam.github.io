@@ -19,7 +19,7 @@ test.describe('jugar en dos pantallas', () => {
     await broker.attach(context);
     for (const p of [pc, context]) await p.addInitScript(() => { try { localStorage.setItem('portfolio-avatar-v1', 'null'); } catch { /* */ } });
     const host = await pc.newPage();
-    await host.goto('./?modo=3d');
+    await host.goto('./?modo=3d&q=low'); // gráficos bajos: con la GPU emulada de CI las dos islas a la vez van muy justas
     await hudReady(host);
     await host.evaluate(() => (document.getElementById('coopBtn') as HTMLButtonElement).click());
     await expect.poll(() => host.evaluate(() => document.querySelector('.coop-code b')?.textContent ?? ''), { timeout: 30_000 }).toMatch(/^[A-Z0-9]{5}$/);
@@ -27,8 +27,8 @@ test.describe('jugar en dos pantallas', () => {
 
     // para el informe si algo falla: lo que dicen los dos sobre la conexión
     const logs: string[] = [];
-    for (const [who, p] of [['pc', host], ['móvil', page]] as const) p.on('console', (m) => { if (/coop|peer|ice|turn/i.test(m.text())) logs.push(`${who}: ${m.text().slice(0, 200)}`); });
-    await page.goto(`./mando.html?sala=${code}`);
+    for (const [who, p] of [['pc', host], ['móvil', page]] as const) { p.on('console', (m) => { if (m.type() !== 'log' || /coop|peer|ice|turn/i.test(m.text())) logs.push(`${who} ${m.type()}: ${m.text().slice(0, 200)}`); }); p.on('pageerror', (e) => logs.push(`${who} error: ${e.message.slice(0, 200)}`)); }
+    await page.goto(`./mando.html?sala=${code}&q=low`);
     await expect(page.locator('#solo')).toBeVisible();
     await page.fill('#name', 'Lucía');
     await page.click('#solo');
