@@ -21,6 +21,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # lint sin `any`, código muerto y código duplicado (README, «Comprobaciones»)
+      - run: npm run check
       # reglas del juego sin navegador (src/sim): tardan menos de un segundo
       - run: npm run test:unit
       - run: npm run build
@@ -31,6 +33,7 @@ jobs:
           VITE_TURN_URLS: ${{ vars.TURN_URLS }}
           VITE_TURN_USER: ${{ vars.TURN_USER }}
           VITE_TURN_PASS: ${{ vars.TURN_PASS }}
+      - run: npm run size
       # pruebas de humo (tests/smoke.spec.ts): versión clásica en español e inglés y arranque de la isla 3D,
       # en escritorio y en móvil vertical 390x844. Si fallan, no se despliega
       - run: npx playwright install --with-deps chromium

@@ -4,7 +4,7 @@ export type Backend = 'webgl' | 'webgpu';
 /** Nivel de gráficos del modo 3D (densidad de vegetación, sombras, efectos, distancia de dibujo). Se aplica al recargar. */
 export type Graphics = 'auto' | 'low' | 'med' | 'high' | 'ultra';
 
-export interface Settings {
+interface Settings {
   sound: boolean;
   /** 0–8 */
   volume: number;

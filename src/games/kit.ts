@@ -91,5 +91,4 @@ export function crispCanvas(cls = '') {
 }
 
 export const fmt = (n: number, d = 0) => n.toLocaleString(document.documentElement.lang.startsWith('en') ? 'en-GB' : 'es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
-export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];

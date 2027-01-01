@@ -58,6 +58,14 @@ Resolución adaptativa, sombras a 30 Hz, mallas fusionadas e instanciadas, hierb
 ## Pruebas
 `npm run build && npm test` lanza las pruebas de humo con Playwright (`tests/smoke.spec.ts`): versión clásica en español e inglés, ficha de proyecto, metadatos para compartir y arranque de la isla 3D, en escritorio y en móvil vertical 390×844.
 
+## Comprobaciones
+La CI las pasa antes de las pruebas; en local:
+- `npm run check`: lint sin `any` (oxlint), archivos y exportaciones sin usar (knip) y código duplicado (jscpd, como mucho un 1 %).
+- `npm run size` (tras `npm run build`): presupuesto de tamaño del build. Los límites están en `scripts/size-budget.mjs`.
+
+## Controles
+Teclado y ratón, táctil y mando de consola (Xbox o PlayStation): stick izquierdo para moverse, derecho para la cámara, **A** saltar, **B** agacharse (corriendo, voltereta), **X** interactuar, **RT**, **RB** o pulsar el stick para correr y **Start** para la pausa; en los menús, la cruceta, A y B.
+
 ## Despliegue
 Push a `main` → `.github/workflows/deploy.yml` compila, pasa las pruebas y publica en Pages (Settings → Pages → Source: GitHub Actions). Si una prueba falla, no se publica. En los PR se compila y se prueba, sin publicar.
 
