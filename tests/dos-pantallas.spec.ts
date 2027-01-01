@@ -25,6 +25,9 @@ test.describe('jugar en dos pantallas', () => {
     await expect.poll(() => host.evaluate(() => document.querySelector('.coop-code b')?.textContent ?? ''), { timeout: 30_000 }).toMatch(/^[A-Z0-9]{5}$/);
     const code = await host.evaluate(() => document.querySelector('.coop-code b')!.textContent!);
 
+    // para el informe si algo falla: lo que dicen los dos sobre la conexión
+    const logs: string[] = [];
+    for (const [who, p] of [['pc', host], ['móvil', page]] as const) p.on('console', (m) => { if (/coop|peer|ice|turn/i.test(m.text())) logs.push(`${who}: ${m.text().slice(0, 200)}`); });
     await page.goto(`./mando.html?sala=${code}`);
     await expect(page.locator('#solo')).toBeVisible();
     await page.fill('#name', 'Lucía');
@@ -33,7 +36,7 @@ test.describe('jugar en dos pantallas', () => {
     await hudReady(page);
 
     // el PC lo lista como jugador en su móvil; el móvil dice con quién juega
-    await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil');
+    await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil');
     await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
 
     // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
