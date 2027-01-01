@@ -62,8 +62,8 @@ test.describe('jugar en dos pantallas', () => {
     const pause = (on: boolean) => Promise.all([host, page].map((p) => p.evaluate((on) => (window as unknown as { __pause: (on: boolean) => void }).__pause(on), on)));
     await pause(true);
     try { await expect.poll(async () => `${await host.evaluate(() => document.querySelector('.coop-list li')?.textContent ?? '')} | móvil: ${await page.evaluate(() => document.querySelector('.coop-chip span')?.textContent ?? '')} | ${logs.slice(-12).join(' / ')}`, { timeout: 90_000, intervals: [2000] }).toContain('en su móvil'); } catch (e) { await diary(); throw e; }
-    await pause(false);
     await expect(page.locator('.coop-chip span')).toContainText('Jugando con', { timeout: 30_000 });
+    await pause(false);
 
     // el invitado apareció junto al anfitrión, y cada uno ve al otro donde está
     const hostPos = await host.evaluate(() => { const p = (window as unknown as { __dbg: Dbg }).__dbg.player.group.position; return { x: p.x, z: p.z }; });
