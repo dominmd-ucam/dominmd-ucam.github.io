@@ -55,6 +55,10 @@ import { bakeCanopy, installBounce, loadCaveLight } from './world/bounce';
 import { installWet } from './storm/wet';
 import { Storm } from './storm';
 import { FixedStep } from './sim/fixedStep';
+import { Driver } from './replay/driver';
+import { Tour } from './replay/tour';
+import { installReplayKeys } from './replay/dev';
+import { ICONS } from './ui/icons';
 
 const q = detectQuality();
 installToon(!q.mobile && q.tier !== 'low'); // antes de compilar ningún material
@@ -156,6 +160,23 @@ player.onLand = (x, y, z, power) => {
   audio.land(power);
 };
 scene.add(player.group);
+/** quién lleva al personaje en cada paso: la persona (y se graban los últimos 60 s), una repetición o el paseo guiado */
+const driver = new Driver(player, input);
+const tour = new Tour(driver, interactables.stations.map((s) => s.project));
+tour.onPlot = () => interactables.pulse(6, timer.getElapsed());
+tour.onEnd = () => { camDistChanged = true; }; // la cámara vuelve a la distancia de los ajustes
+tour.onStart = () => player.carrier?.leave(); // lo que llevara vuelve a donde lo cogió
+const replayKeys = installReplayKeys(driver, () => ({ graficos: q.ultra ? 'ultra' : q.tier, movil: q.mobile, ancho: innerWidth, alto: innerHeight }), () => {});
+/** ?paseo: el paseo empieza solo en cuanto se ve la isla */
+let autoTour = new URLSearchParams(location.search).has('paseo');
+function startTour() {
+  void tour.start().catch((e) => console.warn('paseo guiado no disponible:', e));
+}
+const tourBtn = document.getElementById('tourBtn');
+if (tourBtn) {
+  tourBtn.innerHTML = ICONS.compass;
+  tourBtn.addEventListener('click', () => { if (tour.active) tour.stopTour(); else if (!blocked()) startTour(); });
+}
 
 /* ---------- misiones secundarias ---------- */
 const v3 = (x: number, z: number, dy = 0) => new THREE.Vector3(x, heightAt(x, z) + dy, z);
@@ -352,6 +373,9 @@ function mainView(): View {
     title: 'Pausa', sub: 'Playa del Desarrollador',
     rows: [
       { type: 'action', label: 'Continuar', run: () => menu.close() },
+      tour.active
+        ? { type: 'action' as const, label: tl('Dejar el paseo guiado', 'Stop the guided tour'), run: () => { menu.close(); tour.stopTour(); } }
+        : { type: 'action' as const, label: tl('Paseo guiado', 'Guided tour'), run: () => { menu.close(); startTour(); } },
       { type: 'action', label: 'Mi avatar', run: () => { menu.close(); avatarUI?.toggle(true); } },
       ...(charSelect ? [{ type: 'action' as const, label: 'Cambiar de personaje', run: () => { menu.close(); charSelect?.toggle(true); } }] : []),
       { type: 'action', label: 'Ajustes', run: () => menu.push(settingsView()) },
@@ -512,6 +536,9 @@ function camBlocked(p: THREE.Vector3): boolean {
 let shownPrompt: string | null = null;
 /** entrada a la isla tras elegir personaje: de 1 (cámara alta y lejos) a 0 (la de siempre) */
 let arrive = 0;
+let seenActivity = input.activity;
+/** reloj de las reglas más rápido que el real (solo para grabar el paseo sin esperar: __dbg.fast) */
+let simScale = 1;
 let first = true, frameNo = 0, traveled = 0, swimT = 0, zoneT = 0, rippleT = 0, wasWet = false;
 const last = player.group.position.clone();
 
@@ -526,9 +553,14 @@ function frame(timestamp: number) {
   adaptive.tick(raw * 1000, settings.value.resolution === 'auto' && !veiled); // congelada, los fotogramas son baratos y subiría el dpr sin motivo
   input.enabled = !blocked();
   input.update();
+  // durante una repetición, tocar cualquier control devuelve el mando a la persona justo donde está el personaje
+  if (input.activity !== seenActivity) { seenActivity = input.activity; if (driver.replay && !blocked()) driver.stop(); }
+  if (autoTour && revealed && !blocked() && arrive === 0) { autoTour = false; startTour(); }
   touchTips.update(dt, Math.hypot(input.move.x, input.move.y) > 0.3, input.sprint, blocked());
   // paso fijo: con 30 fps tocan 2 pasos por fotograma, con 144 fps casi siempre 0 o 1; la pose se interpola
-  const alpha = sim.advance(Math.min(raw, 0.25), (h) => player.step(h, input, t)); // t: el mismo reloj que las olas que se ven
+  // con un menú encima el paseo (o una repetición) espera; jugando, el personaje ya se para solo porque la entrada se apaga
+  const hold = driver.auto && blocked();
+  const alpha = hold ? 1 : sim.advance(Math.min(raw, 0.25) * simScale, (h) => driver.step(h, t)); // t: el mismo reloj que las olas que se ven
   player.render(alpha, dt, t);
   EYE += (1.15 * Math.min(1, (player.avatar?.height ?? 1.7) / 1.65) - EYE) * Math.min(1, dt * 6);
   coop.update(dt, t, input.yaw);
@@ -537,6 +569,7 @@ function frame(timestamp: number) {
   runes.update(t, dt);
   quests.update(t, dt, player.group.position, input.yaw);
   guide.update(dt, t, player.group.position);
+  robot.solid = !driver.auto;
   robot.update(dt, t, player.group.position);
   infoPoint?.update(t, player.group.position);
   presence?.send(player.group.position.x, player.group.position.z, player.group.rotation.y, Math.min(1, player.vel.length() / 6.5), player.swimming, performance.now());
@@ -551,14 +584,16 @@ function frame(timestamp: number) {
     p.crown.rotation.x = Math.cos(t * 0.7 + p.phase) * 0.02;
   }
 
-  // logros por movimiento y por zonas
+  // logros por movimiento y por zonas (no durante el paseo guiado: no los ha conseguido la persona)
   const pp = player.group.position;
-  traveled += Math.hypot(pp.x - last.x, pp.z - last.z);
+  if (!driver.auto) traveled += Math.hypot(pp.x - last.x, pp.z - last.z);
   last.copy(pp);
   if (traveled > 14) achievements.unlock('steps');
-  swimT = player.swimming ? swimT + dt : 0;
+  swimT = player.swimming && !driver.auto ? swimT + dt : 0;
   if (swimT > 2.5) achievements.unlock('swimmer');
-  if ((zoneT += dt) > 0.3) { zoneT = 0; checkZones(pp); }
+  if ((zoneT += dt) > 0.3 && !driver.auto) { zoneT = 0; checkZones(pp); }
+  tour.update();
+  replayKeys.update();
 
   // olas capilares: un golpe al entrar en el agua y anillos suaves mientras te mueves por ella
   const wet = heightAt(pp.x, pp.z) < 0.12 && !onDock(pp.x, pp.z);
@@ -607,7 +642,7 @@ function frame(timestamp: number) {
   post.setExposure(dawn.exposure);
 
   // aviso de interacción
-  const tg = blocked() || arrive > 0.15 ? null : pickTarget();
+  const tg = blocked() || arrive > 0.15 || driver.auto ? null : pickTarget();
   const label = tg ? (tg.kind === 'npc' ? 'Hablar con Misu' : tg.kind === 'guestbook' ? 'Libro de visitas y contacto' : tg.kind === 'zone' ? tg.label : tg.project.title) : null;
   if (label !== shownPrompt) { shownPrompt = label; ui.setPrompt(label); }
 
@@ -637,7 +672,17 @@ function frame(timestamp: number) {
 renderer.setAnimationLoop(frame);
 
 // útil para depurar sin tocar el código
-(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, grass, puzzles, runes, carrier, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
+/** Graba el paseo guiado con el piloto automático (scripts/grabar-paseo.mjs): devuelve la repetición para public/replays/paseo.json. */
+async function recordTour() {
+  const [{ tourRoute }, { Autopilot }] = await Promise.all([import('./replay/route'), import('./sim/autopilot')]);
+  driver.stop();
+  player.sim.vx = player.sim.vz = player.sim.vy = 0; player.sim.heading = Math.PI;
+  player.place(6, 12);
+  input.yaw = 0; // cámara detrás: el personaje mira hacia -Z, a la plaza
+  driver.fly(new Autopilot(tourRoute(), input.yaw, 0.32, 8.5));
+  return new Promise((res) => { driver.onEnd = () => res({ ...driver.take!, meta: { ...driver.take!.meta, graficos: q.ultra ? 'ultra' : q.tier } }); });
+}
+(window as unknown as { __dbg: unknown }).__dbg = { __frame: frame, driver, tour, replayKeys, recordTour, fast: (k: number) => { simScale = k; sim.maxSteps = Math.max(8, Math.ceil(k * 8)); }, grass, puzzles, runes, carrier, quests, heightAt, islandRadius, nature, presence, ghosts, guestbook, player, input, interactables, renderer, gfx, q, dawn, splash, post, scene, camera, guide, robot, coop, menu, dialogue, achievements, settings, adaptive, storm, charSelect: () => charSelect };
 
 /** El módulo se inicializa al importarse; `start` existe para que la entrada pueda esperar a que termine la carga. */
 export function start() { /* sin acciones adicionales */ }

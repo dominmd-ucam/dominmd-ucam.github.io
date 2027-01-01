@@ -47,6 +47,11 @@ export class Robot {
   private nextBlink = 2;
   private greeted = false;
   private readonly body: Obstacle;
+  /**
+   * El jugador choca con él. Durante una repetición o el paseo guiado no: el robot pasea a su aire (no va a paso fijo ni
+   * se graba), así que chocar con él haría que la repetición se apartase de lo grabado. Él ya se aparta del jugador.
+   */
+  set solid(v: boolean) { this.body.ghost = !v; } // aquí y no en update: hasta que carga el modelo, update no hace nada
 
   constructor(scene: THREE.Scene, private obstacles: Obstacle[], private home: [number, number], private range = 4) {
     this.group.position.set(home[0], heightAt(home[0], home[1]), home[1]);

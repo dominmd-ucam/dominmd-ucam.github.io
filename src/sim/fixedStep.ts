@@ -9,7 +9,7 @@ export class FixedStep {
   steps = 0;
 
   /** `maxSteps`: tope de pasos por fotograma; si el equipo no llega, el tiempo sobrante se tira en vez de acumular retraso */
-  private maxSteps: number;
+  maxSteps: number;
   constructor(hz = 60, maxSteps = 8) { this.dt = 1 / hz; this.maxSteps = maxSteps; }
 
   /** Tiempo de simulación en segundos. */

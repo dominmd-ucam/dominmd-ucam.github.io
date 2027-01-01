@@ -176,8 +176,11 @@ function plan(obstacles: Obstacle[], tier: Tier, density: number) {
     for (const u of f.under) { r -= u[2]; if (r < 0) { pick = u; break; } }
     const [kit, sc] = pick, s = sc * (0.8 + rand() * 0.45), solid = SOLID[kit];
     if (blocked(x, z, solid ? 0.6 : 0.2)) continue;
-    const isRock = kit.startsWith('Rock');
-    spots.push({ kit, x, y: h - (isRock ? 0.25 * s : 0.03), z, rot: rand() * 6.28, s, tilt: isRock ? undefined : new THREE.Quaternion().setFromUnitVectors(up, groundNormal(x, z, n).lerp(up, 0.5).normalize()) });
+    const isRock = kit.startsWith('Rock'), rot = rand() * 6.28;
+    // lo que se choca, con su radio lejos de los senderos: se puede ir por el centro sin rozarlo. Si no, el paseo guiado
+    // (una repetición) tropezaba en unos niveles de gráficos y en otros no. Después del rand() de siempre: no cambia lo demás
+    if (solid && pathDist(x, z) < 1.2 + solid * s * 0.8) continue;
+    spots.push({ kit, x, y: h - (isRock ? 0.25 * s : 0.03), z, rot, s, tilt: isRock ? undefined : new THREE.Quaternion().setFromUnitVectors(up, groundNormal(x, z, n).lerp(up, 0.5).normalize()) });
     if (solid) pushObs({ x, z, r: solid * s * 0.8 });
   }
   return { spots, trees };

@@ -17,6 +17,8 @@ export class Input {
   sprint = false;
   /** se pidió una voltereta (agacharse mientras esprintas) */
   roll = false;
+  /** cuenta las veces que la persona ha tocado algún control (el paseo guiado le devuelve el mando en cuanto lo hace) */
+  activity = 0;
   onInteract: () => void = () => {};
   onEscape: () => void = () => {};
 
@@ -37,6 +39,7 @@ export class Input {
       const k = e.code || (e.key === 'Escape' ? 'Escape' : e.key); // algunos teclados virtuales no dan code
       if (k === 'Escape') this.onEscape();
       if (!this.enabled) return;
+      if (!/^F\d/.test(k) && k !== 'Escape') this.activity++; // F3, F8, F9 (depuración) y Esc (menú) no cuentan como jugar
       this.keys.add(k);
       if (k === 'KeyE' || k === 'Enter' || k === 'NumpadEnter') this.onInteract();
       if (k === 'Space') { this.jump = true; e.preventDefault(); }
@@ -54,7 +57,7 @@ export class Input {
     // botones táctiles de saltar y agacharse
     const press = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
-      if (this.enabled) fn();
+      if (this.enabled) { this.activity++; fn(); }
     });
     press('jumpBtn', () => { this.jump = true; });
     press('crouchBtn', () => this.toggleCrouch());
@@ -66,6 +69,7 @@ export class Input {
 
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
+      this.activity++;
       canvas.setPointerCapture(e.pointerId);
       if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.45 && this.stick.id < 0) {
         Object.assign(this.stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 });
@@ -115,6 +119,7 @@ export class Input {
   private padButtons(pressed: number[]) {
     for (const b of pressed) {
       if (this.enabled) {
+        this.activity++;
         if (b === BTN.a) this.jump = true;
         else if (b === BTN.b) this.toggleCrouch();
         else if (b === BTN.x) this.onInteract();
@@ -135,6 +140,7 @@ export class Input {
     if (this.enabled) {
       if (pad) {
         x += pad.move.x; y += pad.move.y;
+        if (Math.hypot(pad.move.x, pad.move.y, pad.look.x, pad.look.y) > 0.3) this.activity++;
         const sens = LOOK_SENS[settings.value.lookSens] ?? 1, inv = settings.value.invertY ? -1 : 1;
         this.yaw -= pad.look.x * PAD_YAW * sens * dt;
         this.pitch = clamp(this.pitch + pad.look.y * PAD_PITCH * sens * inv * dt, 0.08, 1.3);

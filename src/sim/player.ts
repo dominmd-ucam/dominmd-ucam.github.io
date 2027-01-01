@@ -85,6 +85,25 @@ export class PlayerSim {
   }
 
   get rolling() { return this.rollT > 0; }
+
+  /**
+   * Estado completo de las reglas, en números. Con `restore` se vuelve exactamente al mismo punto: así una repetición
+   * (src/sim/replay.ts) puede empezar en cualquier momento de la partida y dar los mismos pasos que la original.
+   */
+  snapshot(): number[] {
+    return [this.x, this.y, this.z, this.vx, this.vz, this.vy, this.heading, +this.airborne, +this.swimming, +this.inCave, +this.flat,
+      +this.crouch, +this.sprint, this.squash, this.turn, this.accel, this.swimY, this.rollT, this.jumpBuf, this.coyote, this.lastSpeed,
+      +this.loaded, this.stand ? 1 : 0, this.stand?.x ?? 0, this.stand?.z ?? 0, this.stand?.heading ?? 0];
+  }
+
+  restore(s: readonly number[]) {
+    [this.x, this.y, this.z, this.vx, this.vz, this.vy, this.heading] = s;
+    this.airborne = !!s[7]; this.swimming = !!s[8]; this.inCave = !!s[9]; this.flat = !!s[10]; this.crouch = !!s[11]; this.sprint = !!s[12];
+    [this.squash, this.turn, this.accel, this.swimY, this.rollT, this.jumpBuf, this.coyote, this.lastSpeed] = s.slice(13, 21);
+    // llevar objetos (src/sim/carry.ts); las grabaciones anteriores no lo guardaban
+    this.loaded = !!s[21];
+    this.stand = s[22] ? { x: s[23], z: s[24], heading: s[25] } : null;
+  }
   get horizontalSpeed() { return Math.hypot(this.vx, this.vz); }
 
   /** ya está en `stand`, quieto y mirando hacia donde toca */

@@ -55,6 +55,12 @@ Edita `src/data/projects.json`: `type` (`web | bot | plugin | cli | mobile | dev
 ## Rendimiento
 Resolución adaptativa, sombras a 30 Hz, mallas fusionadas e instanciadas, hierba en bloques con culling y calidad por niveles (Ajustes → Resolución / Efectos / Sombras).
 
+## Paseo guiado y repeticiones
+Las reglas del jugador van a 60 pasos por segundo y cada paso se puede grabar (`src/sim/replay.ts`): repetir la misma entrada desde el mismo estado da los mismos pasos, a cualquier fps.
+- **Paseo guiado** (brújula del HUD, menú de pausa o `?paseo`): unos 3 minutos por la isla con rótulos en cada parada; tocar cualquier control devuelve el mando justo donde esté el personaje. Es una repetición grabada en `public/replays/paseo.json`. Si cambian la ruta (`src/replay/route.ts`), las reglas del jugador o lo que hay junto a los caminos, se vuelve a grabar con `npm run build && node scripts/grabar-paseo.mjs` (el piloto automático la recorre en el juego de verdad y dice cuánto se aparta al repetirla en escritorio y en móvil).
+- **Repetir un error**: el juego guarda siempre los últimos 60 s. **F8** los descarga (`repeticion-….json`) y **F9** abre uno y lo repite sin corregir nada; si algo ha cambiado desde que se grabó, dice en qué paso se aparta.
+- **Banco en el mismo recorrido**: `npm run bench -- --paseo [--movil]` recorre el paseo entero y da ms por fotograma, llamadas y triángulos.
+
 ## Pruebas
 `npm run build && npm test` lanza las pruebas de humo con Playwright (`tests/smoke.spec.ts`): versión clásica en español e inglés, ficha de proyecto, metadatos para compartir y arranque de la isla 3D, en escritorio y en móvil vertical 390×844.
 

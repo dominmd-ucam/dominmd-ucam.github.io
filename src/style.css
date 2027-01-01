@@ -286,3 +286,26 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c9a0; col
   .quest.open .q-more { display: block; text-align: right; margin-top: .2em; font-size: 11.5px; font-weight: 800; color: var(--sea); }
   .quest .q-dist { margin-left: auto; }
 }
+
+/* ---------- paseo guiado (src/replay/tour.ts) y repeticiones (F8/F9, src/replay/dev.ts) ---------- */
+#tour { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 4; width: min(460px, calc(100vw - 24px)); pointer-events: none; filter: drop-shadow(0 4px 0 var(--shadow)); }
+.tour-card { pointer-events: auto; display: grid; gap: .2em; padding: .8em 1.5em .85em; background: var(--paper); clip-path: polygon(3% 0, 97% 0, 100% 50%, 97% 100%, 3% 100%, 0 50%); transition: padding .4s var(--pop); }
+#tour.in .tour-card { animation: fadeUp .45s var(--pop) both; }
+.tour-kick { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--coral); }
+.tour-title { font: 700 21px/1.15 var(--disp); color: var(--deep); }
+.tour-body { margin: .1em 0 .3em; font-size: 15px; line-height: 1.35; color: var(--ink); }
+.tour-foot { display: flex; align-items: center; gap: 12px; }
+.tour-bar { flex: 1; height: 6px; background: rgba(15, 52, 64, .15); overflow: hidden; clip-path: polygon(2% 0, 100% 0, 98% 100%, 0 100%); }
+.tour-bar i { display: block; height: 100%; background: var(--coral); transform-origin: left; transform: scaleX(0); }
+.tour-exit { border: 0; cursor: pointer; padding: .35em 1.1em; font: 800 14px var(--body); color: var(--foam); background: var(--deep); clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%); }
+.tour-exit:hover { background: var(--coral); }
+/* entre parada y parada solo queda la barra y el botón: la isla se ve entera */
+#tour.quiet .tour-title, #tour.quiet .tour-body { display: none; }
+#tour.quiet .tour-card { padding: .55em 1.5em; }
+body.touring .acts, body.touring .hint, body.touring .counter, body.touring #prompt, body.touring .quest, body.touring #joy { display: none !important; }
+#tourBtn svg { width: 62%; height: 62%; }
+body.touring #tourBtn { background: var(--coral); }
+@media (max-width: 640px) { .tour-title { font-size: 19px; } .tour-body { font-size: 14px; } }
+.replay-box { position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 64px); transform: translateX(-50%); z-index: 5; max-width: calc(100vw - 24px); padding: .35em 1em; font: 700 13px var(--body); color: var(--foam); background: rgba(15, 52, 64, .82); }
+/* con la brújula del paseo son cinco botones arriba: en un móvil vertical se estrechan para no tapar el nombre */
+@media (max-width: 420px) { .hud-btns { gap: 4px; right: 10px; } .hud-btns .hex { width: 44px; } }
