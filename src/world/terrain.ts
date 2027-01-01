@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { tagTsl } from '../gfx/tag';
 import { Delaunay } from 'd3-delaunay';
 import { CLOUD_GLSL } from './toon';
+import { groundTexture } from './groundtex';
 import zones from '../data/zones.json';
 
 export const WORLD_SIZE = 470;
@@ -440,15 +441,17 @@ export function buildTerrain(detail = true): THREE.Mesh {
   const uTime = { value: 0 };
   const uCaus = { value: 0.55 };
   if (detail) mat.defines.TERRAIN_DETAIL = '';
+  const uGround = { value: detail ? groundTexture() : null };
   const uPath = { value: pathLayer().tex };
   const uCaveA = { value: new THREE.Vector4(CAVE.x, CAVE.z, CAVE.dx, CAVE.dz) };
   const uCaveB = { value: new THREE.Vector4(CAVE.f0, CAVE.w + 0.35, CAVE.h, CAVE.s0) };
   const uCaveC = { value: new THREE.Vector2(CAVE.room.s, CAVE.room.r + 0.4) };
-  tagTsl(mat, 'terrain', { uTime, uCaus, uPath, uCaveA, uCaveB, uCaveC }, { detail, world: WORLD_SIZE });
+  tagTsl(mat, 'terrain', { uTime, uCaus, uGround, uPath, uCaveA, uCaveB, uCaveC }, { detail, world: WORLD_SIZE });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
     sh.uniforms.uCaus = uCaus;
     sh.uniforms.uPath = uPath;
+    sh.uniforms.uGround = uGround;
     sh.uniforms.uCaveA = uCaveA;
     sh.uniforms.uCaveB = uCaveB;
     sh.uniforms.uCaveC = uCaveC;
@@ -462,6 +465,7 @@ varying float vUp;
 uniform float uTime;
 uniform float uCaus;
 uniform sampler2D uPath;
+uniform sampler2D uGround;
 uniform vec4 uCaveA, uCaveB;
 uniform vec2 uCaveC;
 // la pared de la meseta tapa la boca de la cueva: se recorta lo que quede dentro del tubo de roca (misma forma que en zones.ts, algo menor)
@@ -504,26 +508,35 @@ ${CLOUD_GLSL}`)
           vec2 sp = vWPos.xz;
           float big = gNoise(sp * 0.18) * 0.65 + gNoise(sp * 0.55 + 7.3) * 0.35;
           float tone = smoothstep(0.48, 0.56, big);
-          vec2 rs = mat2(0.8, -0.6, 0.6, 0.8) * sp;
-          float strokes = gNoise(vec2(rs.x * 0.9, rs.y * 3.2)) * 0.6 + gNoise(sp * 2.7) * 0.4;
+          // matas pintadas (groundtex.ts) a dos escalas giradas entre sí, para que no se note la repetición
+          mat2 turn = mat2(0.8, -0.6, 0.6, 0.8);
+          vec4 g1 = texture2D(uGround, turn * sp / 5.5);
+          vec4 g2 = texture2D(uGround, sp / 23.0);
+          float tuft = (g1.r - 0.5) * 0.75 + (g2.r - 0.5) * 0.45 + (g2.b - 0.5) * 0.2;
           float grassy = land * smoothstep(0.75, 0.9, vUp);
-          diffuseColor.rgb *= mix(1.0, mix(0.9, 1.07, tone) * (0.94 + 0.12 * strokes), grassy);
+          diffuseColor.rgb *= mix(1.0, mix(0.92, 1.06, tone) * (1.0 + tuft * 0.55), grassy);
+          // las puntas claras de las matas tiran a amarillo y los huecos a verde azulado
+          diffuseColor.rgb *= 1.0 + grassy * tuft * vec3(0.16, 0.06, -0.16);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.04, 0.86), tone * grassy * 0.5);
           // arena: ondas suaves y granos
           float sandy = (1.0 - land) * smoothstep(-0.3, 0.2, vWPos.y);
           float ripple = sin(dot(sp, vec2(0.9, 0.45)) * 3.0 + gNoise(sp * 0.7) * 5.0);
-          diffuseColor.rgb *= 1.0 + sandy * (ripple * 0.035 + (gHash(floor(sp * 9.0)) - 0.5) * 0.06);
+          diffuseColor.rgb *= 1.0 + sandy * (ripple * 0.035 + (g1.g - 0.5) * 0.22);
           // roca de las laderas: vetas horizontales
           float rocky = land * (1.0 - smoothstep(0.62, 0.8, vUp));
           float strata = smoothstep(0.35, 0.5, fract(vWPos.y * 1.6 + gNoise(sp * 0.6) * 0.8));
-          diffuseColor.rgb *= 1.0 - rocky * strata * 0.14;
+          diffuseColor.rgb *= 1.0 - rocky * (strata * 0.14 + (g1.b - 0.5) * 0.25);
         #endif
         // camino: tierra con borde irregular y alguna piedrecita
         float pm = texture2D(uPath, vWPos.xz / ${WORLD_SIZE.toFixed(1)} + 0.5).r;
         float pv = pm + (gNoise(vWPos.xz * 1.4) - 0.5) * 0.28;
         float pEdge = smoothstep(0.4, 0.47, pv);
         vec3 dirt = mix(vec3(0.56, 0.42, 0.27), vec3(0.72, 0.58, 0.4), gNoise(vWPos.xz * 0.9));
-        dirt *= 0.92 + 0.16 * gHash(floor(vWPos.xz * 6.0));
+        #ifdef TERRAIN_DETAIL
+          dirt *= 1.0 + (texture2D(uGround, vWPos.xz / 3.2).g - 0.5) * 0.55; // piedrecitas
+        #else
+          dirt *= 0.92 + 0.16 * gHash(floor(vWPos.xz * 6.0));
+        #endif
         dirt = mix(dirt * 0.8, dirt, smoothstep(0.47, 0.58, pv)); // borde algo más oscuro
         diffuseColor.rgb = mix(diffuseColor.rgb, dirt, pEdge * land);
         // Cáusticas = la luz del sol enfocada por las ondas. No se simula la luz: se dibujan los bordes de Voronoi.
@@ -537,6 +550,7 @@ ${CLOUD_GLSL}`)
         diffuseColor.rgb *= 1.0 - 0.2 * cloudShadow(vWPos.xz, uTime) * smoothstep(-0.2, 0.3, vWPos.y);`);
   };
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'terrain';
   mesh.receiveShadow = true;
   mesh.userData.uTime = uTime;
   mesh.userData.uCaus = uCaus;
