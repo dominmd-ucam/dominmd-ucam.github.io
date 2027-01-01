@@ -5,7 +5,7 @@ import { createPost, type Post } from '../post';
 import { skyEnvWebGL } from '../world/dawn';
 
 /** Lo que el juego usa de cualquiera de los dos renderizadores (WebGLRenderer y WebGPURenderer lo cumplen). */
-export interface RendererLike {
+interface RendererLike {
   shadowMap: { enabled: boolean; type: THREE.ShadowMapType };
   setPixelRatio(v: number): void;
   setSize(w: number, h: number, updateStyle?: boolean): void;
@@ -35,7 +35,7 @@ export interface Gfx {
 }
 
 /** ¿Hay WebGPU en este navegador? (se comprueba que de verdad entregue un adaptador) */
-export async function webgpuAvailable(): Promise<boolean> {
+async function webgpuAvailable(): Promise<boolean> {
   const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
   if (!gpu) return false;
   try { return (await gpu.requestAdapter()) !== null; } catch { return false; }

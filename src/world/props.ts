@@ -44,7 +44,7 @@ const cocoMat = std('#5b3b22');
 /** Palmera con dos niveles de detalle (cerca ≈1.600 triángulos, lejos ≈330): `setFar` alterna cuál se dibuja. */
 export interface Palm { group: THREE.Group; crown: THREE.Group; phase: number; far: boolean; setFar(far: boolean): void }
 
-export function makePalm(x: number, z: number, scale: number, rnd: () => number): Palm {
+function makePalm(x: number, z: number, scale: number, rnd: () => number): Palm {
   const group = new THREE.Group();
   group.position.set(x, heightAt(x, z) - 0.15, z);
   group.scale.setScalar(scale);

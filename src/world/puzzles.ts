@@ -13,13 +13,13 @@ import { t } from '../i18n';
  * - Cofre de la playa: tiene dos cerraduras de runa, una por puzle. Con las dos encendidas, se abre.
  */
 
-export type Glyph = 0 | 1 | 2 | 3; // sol, luna, ola, hoja
-export const GLYPH_NAME = () => [t('sol', 'sun'), t('luna', 'moon'), t('ola', 'wave'), t('hoja', 'leaf')];
+type Glyph = 0 | 1 | 2 | 3; // sol, luna, ola, hoja
+const GLYPH_NAME = () => [t('sol', 'sun'), t('luna', 'moon'), t('ola', 'wave'), t('hoja', 'leaf')];
 const COLORS = ['#2fd3c4', '#ff7a59', '#ffc857', '#a77bff']; // turquesa, coral, oro, violeta
 const COLOR_NAME = () => [t('turquesa', 'teal'), t('coral', 'coral'), t('dorado', 'gold'), t('violeta', 'violet')];
 /** Combinación de los tótems (turquesa, coral, dorado) y secuencia de las losas: fijas, para que la tablilla siempre valga. */
-export const TOTEM_GOAL: Glyph[] = [1, 2, 3];
-export const PLATE_SEQ = [2, 0, 3, 1];
+const TOTEM_GOAL: Glyph[] = [1, 2, 3];
+const PLATE_SEQ = [2, 0, 3, 1];
 
 export interface PuzzleState { east: boolean; west: boolean; chest: boolean }
 export interface ZoneTarget { d: number; label: string; run: () => void }
@@ -64,7 +64,7 @@ function runeFace(k: Glyph): THREE.CanvasTexture {
 }
 
 /** Tablilla de la cueva: los tres colores de los tótems con su símbolo. */
-export function tabletCanvas(): HTMLCanvasElement {
+function tabletCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = 384; c.height = 160;
   const g = c.getContext('2d')!;
   g.fillStyle = '#c9b79f'; g.beginPath(); g.roundRect(0, 0, 384, 160, 18); g.fill();
@@ -141,7 +141,7 @@ export class Puzzles {
       tt.rot = -tt.state * Math.PI / 2; spin.rotation.y = tt.rot;
       this.totems.push(tt);
       const names = COLOR_NAME();
-      const self = this;
+      const self = this; // oxlint-disable-line typescript/no-this-alias -- el get label de abajo tiene su propio this
       this.spots.push({ x, z, run: () => this.turn(i), get label() {
         const g = GLYPH_NAME()[self.totems[i].state];
         return t(`Girar el tótem ${names[i]} (${g})`, `Turn the ${names[i]} totem (${g})`);
