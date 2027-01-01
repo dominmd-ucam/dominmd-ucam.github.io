@@ -54,6 +54,16 @@ test.describe('mando por QR', () => {
     await expect(page.locator('#act')).toHaveText('Coger la caja', { timeout: 30_000 });
     await page.screenshot({ path: 'test-results/mando-coger.png' });
     await page.locator('#act').tap();
+    // la pulsación llega al PC y empieza a cogerla. Con la GPU emulada la isla va a 1 o 2 fps y el juego avanza como mucho 0,05 s
+    // por fotograma: los dos segundos que dura se dan a mano en vez de esperar un minuto largo
+    type Picker = { controls: unknown; player: { update(dt: number, c: unknown, t: number): void; carrier: { sim: { phase: string } } } };
+    const phase = (run: boolean) => host.evaluate((run) => {
+      const g = [...(window as unknown as { __dbg: { coop: { guests: Map<unknown, Picker> } } }).__dbg.coop.guests.values()][0], sim = g.player.carrier.sim;
+      for (let i = 0; run && i < 240 && sim.phase !== 'carry'; i++) g.player.update(1 / 60, g.controls, i / 60);
+      return sim.phase;
+    }, run);
+    await expect.poll(() => phase(false), { timeout: 60_000 }).not.toBe('free');
+    expect(await phase(true)).toBe('carry');
     await expect(page.locator('#act')).toContainText('Dejar la caja', { timeout: 60_000 });
     await page.screenshot({ path: 'test-results/mando-dejar.png' });
     await pc.close();

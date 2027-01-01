@@ -68,10 +68,11 @@ test.describe('jugar en dos pantallas', () => {
 
     // el invitado coge la caja de la meseta y el PC lo ve con ella en brazos
     await page.evaluate(() => {
-      type D = { player: { place(x: number, z: number): void; sim: { heading: number } }; runes: { world: { props: { code: number; x: number; z: number }[] } }; carrier: { action(): { run(): void } | null } };
+      type D = { player: { place(x: number, z: number): void; update(dt: number, c: unknown, t: number): void; sim: { heading: number } }; input: unknown; runes: { world: { props: { code: number; x: number; z: number }[] } }; carrier: { action(): { run(): void } | null; sim: { phase: string } } };
       const d = (window as unknown as { __dbg: D }).__dbg, crate = d.runes.world.props.find((o) => o.code === 1)!, k = 1 - 0.9 / Math.hypot(crate.x, crate.z);
       d.player.place(crate.x * k, crate.z * k); d.player.sim.heading = Math.atan2(crate.x, crate.z);
       d.carrier.action()!.run();
+      for (let i = 0; i < 240 && d.carrier.sim.phase !== 'carry'; i++) d.player.update(1 / 60, d.input, i / 60); // a mano: con dos islas en la CI van a 1 fps
     });
     await expect.poll(() => host.evaluate(() => {
       const g = [...(window as unknown as { __dbg: { coop: { guests: Map<unknown, { puppet?: { held: { code: number } } }> } } }).__dbg.coop.guests.values()][0];
